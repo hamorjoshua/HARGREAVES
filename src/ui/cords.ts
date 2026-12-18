@@ -3,9 +3,9 @@ import { scale, xy } from './art.ts'
 
 export const R = 249
 const sockets = holes.map((p) => scale(p, R))
-// The yarn sits just above the socket on the smaller gold collar.
-const wood = sockets.map((center, hole) => ({ center, hole, radius: 16 }))
-const gold = sockets.map(({ x, y }, hole) => ({ center: { x, y: y - 3 }, hole, radius: 11 }))
+// The yarn wraps the stem at the socket. Gold collars sit slightly higher.
+const wood = sockets.map((center, hole) => ({ center, hole, radius: 11 }))
+const gold = wood.map(({ center: { x, y }, ...pin }) => ({ ...pin, center: { x, y: y - 3 } }))
 type Pin = (typeof wood)[number]
 const layerSpacing = 5
 const maxLift = 13

@@ -77,17 +77,42 @@ const base = sprite('board-pillow', 640)
 // overhanging head sits in front of it, both cut from the same illustration.
 const pegDefs = `
   ${sprite('peg-bone', 45, 0, -5, 45, 'id="gold-peg"')}
+  ${sprite('peg-wood', 36, 0, -5, 36, 'id="wood-peg"')}
   <clipPath id="socket-mouth">
     <rect x="-24" y="-60" width="48" height="60"/>
     <ellipse rx="7" ry="6"/>
   </clipPath>
-  <clipPath id="peg-head"><rect x="-24" y="-28" width="48" height="23"/></clipPath>`
-const shaft = `
-  <ellipse cx="4" cy="1" rx="10" ry="6" fill="#301606" opacity=".38" filter="url(#soft)"/>
-  <g clip-path="url(#socket-mouth)"><use class="shaft" href="#gold-peg"/></g>`
-const head = `
-  <ellipse cx="1" cy="-10" rx="10" ry="5" fill="#301606" opacity=".35" filter="url(#soft)"/>
-  <use href="#gold-peg" clip-path="url(#peg-head)"/>`
+  <clipPath id="gold-head"><rect x="-24" y="-28" width="48" height="23"/></clipPath>
+  <clipPath id="wood-head"><rect x="-24" y="-28" width="48" height="28"/></clipPath>`
+function pegLayers(material: 'gold' | 'wood') {
+  return {
+    ringSize: material === 'gold' ? 28 : 30,
+    shaft: `
+      <ellipse cx="4" cy="1" rx="10" ry="6" fill="#301606" opacity=".38" filter="url(#soft)"/>
+      <g clip-path="url(#socket-mouth)"><use class="shaft" href="#${material}-peg"/></g>`,
+    head: `
+      <ellipse cx="1" cy="-10" rx="10" ry="5" fill="#301606" opacity=".35" filter="url(#soft)"/>
+      <use href="#${material}-peg" clip-path="url(#${material}-head)"/>`,
+  }
+}
+const goldPeg = pegLayers('gold')
+const woodPeg = pegLayers('wood')
+const strayPin = { ringSize: 34, shaft: '', head: sprite('peg-knot', 37) }
+
+function pegAt(s: State, i: number, event?: Event) {
+  if (s.playerPegs[i]) return goldPeg
+  // A non-player peg added to a vacant hole is a periodic snag pin.
+  const knot =
+    (event?.type === 'knot' && event.hole === i) ||
+    [...game.history, game.state].some(
+      (prev) =>
+        !prev.pegs[i] ||
+        prev.playerPegs[i] ||
+        (prev.nextKnot !== s.nextKnot && s.knots[(s.nextKnot + C.HOLES - 1) % C.HOLES] === i),
+    )
+  return knot ? strayPin : woodPeg
+}
+
 const dyes = ['#2B4C6F', '#A83832', '#C9962E', '#36726D', '#684366', '#7D6E57']
 function render(event?: Event, peek = 0, moving?: State) {
   const forecast = peek && game.preview !== 'off' ? wind(game.state, peek) : undefined
@@ -128,36 +153,28 @@ function render(event?: Event, peek = 0, moving?: State) {
     .map((p, i) => {
       const enabled = active && stage?.actions.some((a) => 'hole' in a && a.hole === i)
       const peg = s.pegs[i]
-      const gold = s.playerPegs[i]
       const pin = !peg && enabled && pinTarget(s, i)
-      const used = peg && s.strings.some((c) => c.intact && c.bends.some((b) => b.hole === i))
-      // Keep the removal target behind the yarn so the wrap stays visible.
-      const movingPeg = event?.hole === i && ['peg', 'pull', 'pop'].includes(event.type)
-      if (peg && (enabled || used) && !movingPeg) {
-        const ring = enabled ? sprite('hole-target', 49) : sprite('ring-selected', gold ? 28 : 34)
-        underlays += group(scale(p, R), ring)
+      let piece = ''
+      if (peg) {
+        const { shaft, head, ringSize } = pegAt(s, i, event)
+        // Keep the removal target behind the yarn so the wrap stays visible.
+        const used = s.strings.some((c) => c.intact && c.bends.some((b) => b.hole === i))
+        const movingPeg = event?.hole === i && ['peg', 'pull', 'pop'].includes(event.type)
+        if ((enabled || used) && !movingPeg) {
+          const ring = enabled ? sprite('hole-target', 49) : sprite('ring-selected', ringSize)
+          underlays += group(scale(p, R), ring)
+        }
+        if (shaft) {
+          underlays += group(scale(p, R), sprite('socket', 23) + `<g id="shaft-${i}">${shaft}</g>`)
+        }
+        piece = `<g id="head-${i}">${head}</g>`
       }
-      if (gold) {
-        underlays += group(scale(p, R), sprite('socket', 23) + `<g id="shaft-${i}">${shaft}</g>`)
-      }
-      // A non-player peg added to a vacant hole is a periodic snag pin.
-      const knot =
-        (event?.type === 'knot' && event.hole === i) ||
-        [...game.history, game.state].some(
-          (prev) =>
-            !prev.pegs[i] ||
-            prev.playerPegs[i] ||
-            (prev.nextKnot !== s.nextKnot && s.knots[(s.nextKnot + C.HOLES - 1) % C.HOLES] === i),
-        )
-      const piece = gold
-        ? `<g id="head-${i}">${head}</g>`
-        : sprite(knot ? 'peg-knot' : 'peg-wood', 37)
       return target(
         scale(p, R),
         enabled ? 'hole-' + i : '',
         (peg ? 'Remove peg ' : pin ? 'Press peg into string at ' : 'Place peg ') + (i + 1),
         (enabled && !peg ? sprite(pin ? 'hole-pin-target' : 'hole-target', 49) : '') +
-          (peg ? piece : '') +
+          piece +
           (stray?.hole === i && !peg ? sprite('marker-stray-hole', 58) : '') +
           (event?.hole === i && event.type === 'pop'
             ? `<g id="fray">${sprite('fray', 54)}</g>`
