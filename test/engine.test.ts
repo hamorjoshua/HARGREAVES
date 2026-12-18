@@ -11,6 +11,7 @@ import {
   score,
   successors,
   wind,
+  strayPeg,
 } from '../src/engine/index.ts'
 
 test('deals use valid matchings, three distinct pegs and a reproducible knot order', () => {
@@ -204,4 +205,20 @@ test('an empty slack pool leaves only decline, and Draw needs one intact string 
   )
   for (const other of s.strings) other.intact = false
   assert.deepEqual(wind(s, 2).actions, [{ type: 'decline', notches: 2 }])
+})
+
+test('strayPeg counts down to the knot turn and names the hole the knot takes', () => {
+  let s = initial(5)
+  for (let t = 1; t < C.KNOT_EVERY; t++) {
+    assert.equal(strayPeg(s).turns, C.KNOT_EVERY - t)
+    s = simulateAction(s, { type: 'decline', notches: 1 }).state
+  }
+  const { turns, hole } = strayPeg(s)
+  assert.equal(turns, 0)
+  const { events } = simulateAction(s, { type: 'decline', notches: 1 })
+  // Winding can change which holes are clear, so compare against the board the knot saw.
+  const knot = events.find((e) => e.type === 'knot')!
+  const atKnot = events[events.indexOf(knot) - 1]!.state
+  assert.equal(knot.hole, strayPeg({ ...atKnot, turn: s.turn }).hole)
+  assert.ok(hole === undefined || typeof hole === 'number')
 })

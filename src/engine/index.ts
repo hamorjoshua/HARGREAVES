@@ -204,6 +204,17 @@ export function wind(state: State, notches: number) {
   return { state: s, events, actions: choices(s, notches) }
 }
 
+// When the next stray peg arrives (0 = at the end of this turn) and the hole
+// it would take on the current board, if any.
+export function strayPeg(s: State): { turns: number; hole: number | undefined } {
+  const turns = (C.KNOT_EVERY - (s.turn % C.KNOT_EVERY)) % C.KNOT_EVERY
+  for (let i = 0; i < C.HOLES; i++) {
+    const hole = s.knots[(s.nextKnot + i) % C.HOLES]!
+    if (clear(s, hole)) return { turns, hole }
+  }
+  return { turns, hole: undefined }
+}
+
 function knot(s: State, events?: Event[]) {
   for (let i = 0; i < C.HOLES; i++) {
     const hole = s.knots[s.nextKnot]!
