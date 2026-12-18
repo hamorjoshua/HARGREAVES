@@ -27,6 +27,7 @@ import {
   gate,
   gateString,
   pinTarget,
+  strayPeg,
   points,
   length,
   holes,
@@ -49,7 +50,7 @@ const guide = [
   'Loosen the string at the gate. Each of four uses increases its rest and snap lengths by 0.2.',
 ]
 const instructions = `<p><b>Wind strings onto pegs, then Draw to score.</b> Drag the ring clockwise or tap a symbol to bring it to the top gate. The first two notches of each turn are free. Each extra notch costs 1 point.</p>
-<p>Strings wind around pegs and get thicker under tension. Draw scores the bends on every intact string, and a string past half its tension pays double. A string that stretches too far snaps and pops its sharpest peg. Crossing strings are safe. Your own pegs are how strings gain bends: press one beside a string to bend it now, or set one where a string will sweep. A stray peg appears every eighth turn if there’s room.</p>
+<p>Strings wind around pegs and get thicker under tension. Draw scores the bends on every intact string, and a string past half its tension pays double. A string that stretches too far snaps and pops its sharpest peg. Crossing strings are safe. Your own pegs are how strings gain bends: press one beside a string to bend it now, or set one where a string will sweep. A stray peg appears every eighth turn if there’s room. The line under the ring counts down to it, and a dashed red circle marks its hole. A string at half tension or more carries a ×2 tag.</p>
 <p>Play 24 turns or until three strings snap. Each snap costs 8 points. A snapped string stops scoring and can no longer take Slack.</p>`
 let stage: ReturnType<typeof wind> | undefined
 let selected = 0,
@@ -98,21 +99,28 @@ function render(event?: Event, peek = 0) {
       const drawing = stage?.actions.some((a) => a.type === 'draw') && gate(s) % 4 === 2
       const chosen = stage && !event && (drawing || gateString(s) === c)
       const ratio = tension(s, c)
+      const tight = ratio >= C.TIGHT_AT - C.EPS
+      // Tension keeps its color while a Draw is staged, so tight strings stay legible.
       const color =
         ratio > 0.78
           ? danger
           : hot
             ? '#7347ad'
-            : chosen
-              ? ink
-              : ratio >= C.TIGHT_AT
-                ? '#4b405c'
+            : tight
+              ? '#3a2c55'
+              : chosen && !drawing
+                ? ink
                 : '#685f7b'
       const path = pathOf(s, i)
       return `<polyline points="${path}" fill="none" stroke="${white}" stroke-width="${5 + ratio * 5}" stroke-linejoin="round"/>
  <polyline points="${path}" fill="none" stroke="${color}" stroke-width="${(hot || chosen ? 4.5 : 2.8) + ratio * 5}" stroke-linejoin="round"/>`
     })
     .join('')
+  // Drawn above the pegs so no peg hides a tag.
+  const badges = s.strings
+    .map((c) => (c.intact && tension(s, c) >= C.TIGHT_AT - C.EPS ? doubleBadge(s, c) : ''))
+    .join('')
+  const stray = !event && !isTerminal(s) ? strayPeg(s) : undefined
   const sockets = (foreground: boolean) =>
     holes
       .map((p, i) => {
@@ -137,6 +145,9 @@ function render(event?: Event, peek = 0) {
                 2,
               )
             : '') +
+            (stray?.hole === i && !peg && foreground === false
+              ? disc(17, 'none', danger, 2, 0, 0, 'stroke-dasharray="4 4"')
+              : '') +
             (peg
               ? disc(15, s.flags.LINK_PAYMENT && s.playerPegs[i] ? mint : gold, ink, 2.5) +
                 disc(used ? 7 : 4, ink) +
@@ -160,7 +171,7 @@ function render(event?: Event, peek = 0) {
     return target(
       radial(angle, R),
       active && !stage && !top ? 'notch-' + n : '',
-      word + ' · ' + n + ' notches · ' + cost(n) + ' effort',
+      word + ' · ' + n + (n === 1 ? ' notch · ' : ' notches · ') + cost(n) + ' effort',
       (chosen ? disc(42, gold, ink, 2) : '') +
         disc(
           36,
@@ -188,7 +199,13 @@ function render(event?: Event, peek = 0) {
     ? s.strings.map((c) => (c.intact ? length(s, c).toFixed(2) : '×')).join('  ·  ')
     : peek || selected
       ? notches(peek || selected)
-      : `<span class="row">${icon('cw')} Clockwise</span><span class="divider"></span>${C.FREE_NOTCHES} free notches per turn`
+      : `<span class="row">${icon('cw')} Clockwise</span><span class="divider"></span>${C.FREE_NOTCHES} free notches<span class="divider"></span>${
+          !stray
+            ? ''
+            : stray.hole !== undefined
+              ? 'Stray peg ' + (stray.turns === 0 ? 'this turn' : 'in ' + stray.turns + (stray.turns === 1 ? ' turn' : ' turns'))
+              : 'No room for a stray peg'
+        }`
   const details =
     stats(
       stat('Turn', Math.min(s.turn, C.TURNS), C.TURNS, 'round'),
@@ -204,6 +221,7 @@ function render(event?: Event, peek = 0) {
         strings +
         '</g>' +
         sockets(true) +
+        badges +
         '<g id="dial">' +
         ring +
         '</g>' +
@@ -306,6 +324,21 @@ function eventTitle(e: Event) {
     default:
       return e.type[0]!.toUpperCase() + e.type.slice(1)
   }
+}
+// A ×2 tag at the middle of a tight string's longest segment.
+function doubleBadge(s: State, c: State['strings'][number]) {
+  const pts = points(s, c).map((p) => scale(p, R))
+  let best = 0, at = { x: 0, y: 0 }
+  for (let j = 1; j < pts.length; j++) {
+    const a = pts[j - 1]!, b = pts[j]!
+    const d = Math.hypot(b.x - a.x, b.y - a.y)
+    if (d > best) { best = d; at = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } }
+  }
+  return group(
+    at,
+    `<rect x="-24" y="-15" width="48" height="30" rx="15" fill="${gold}" stroke="${ink}" stroke-width="2.4"/>` +
+      `<text y="7.5" font-size="21" font-weight="700" text-anchor="middle" fill="${ink}">×2</text>`,
+  )
 }
 function pathOf(s: State, i: number) {
   return points(s, s.strings[i]!)
