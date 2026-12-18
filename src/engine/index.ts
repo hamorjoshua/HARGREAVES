@@ -19,6 +19,7 @@ import {
   tension,
   turnAngle,
   windNotch,
+  pinTarget,
 } from './geometry.ts'
 export {
   C,
@@ -30,7 +31,7 @@ export {
   type Point,
   type State,
 } from './rules.ts'
-export { holes, length, points, position, tension } from './geometry.ts'
+export { holes, length, pinTarget, points, position, tension } from './geometry.ts'
 
 const indices = () => Array.from({ length: C.POSITIONS }, (_, i) => i)
 
@@ -148,7 +149,7 @@ function choices(s: State, notches: number): Action[] {
   switch (gate(s) % 4) {
     case 0:
       for (let hole = 0; hole < C.HOLES; hole++)
-        if (clear(s, hole)) actions.push({ type: 'peg', hole, notches })
+        if (clear(s, hole) || pinTarget(s, hole)) actions.push({ type: 'peg', hole, notches })
       break
     case 1:
       s.pegs.forEach((p, hole) => {
@@ -218,10 +219,14 @@ function knot(s: State, events?: Event[]) {
 
 function finish(s: State, action: Action, events?: Event[]) {
   switch (action.type) {
-    case 'peg':
+    case 'peg': {
+      const pin = pinTarget(s, action.hole)
       s.pegs[action.hole] = s.playerPegs[action.hole] = true
-      emit(events, s, 'peg', { hole: action.hole })
+      if (pin) s.strings[pin.string]!.bends.splice(pin.index, 0, { hole: action.hole, side: pin.side })
+      emit(events, s, 'peg', { hole: action.hole, ...(pin && { string: pin.string }) })
+      if (pin) snapCheck(s, events)
       break
+    }
     case 'pull':
       removePeg(s, action.hole, events, 'pull')
       break

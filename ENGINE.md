@@ -27,21 +27,27 @@ Draw scores every intact string on the board, not only the string at the gate. E
 
 This replaces the first version, where Draw scored only the gate's own string and each intact string was worth 2 points at the end. Under those rules only three of the six strings could ever be drawn, since Draw sits on three positions, and the intact bonus made up most of every score. The calibration bot scored a median of about 12, of which about 10 came from strings left intact, and spent 9 of its 24 turns pulling pegs. Winding, the game's core, was not worth doing.
 
-The snap margin is 75% and a knot arrives every fourth turn. Both were raised so that strings survive long enough to be wound and drawn: at a 50% margin with a knot every third turn, the bot averaged nearly three snaps a game under the new scoring. Geometry still uses point pegs, strings may cross, and Draw may repeat.
+## Pegs
+
+A peg placed in a hole within `PIN_RANGE` of exactly one string segment presses into that string, which bends around it on the far side at once. The hole must lie in the middle 90% of the segment, and no other peg may sit in the triangle the pushed string sweeps. Other legal holes keep the clearance rule. A pin can snap its string.
+
+Pegs are the player's investment. Knots arrive only every eighth turn and two notches are free, so Draw is not reachable every turn and the strings need the player's own pegs to gain bends. Under the earlier settings, three free notches and a knot every fourth turn, even the beam solver drew on 15 or 16 of 24 turns and placed about one peg a game. It now places about four.
+
+The snap margin is 75%. At 50%, strings snapped before they could be wound and drawn. Geometry still uses point pegs, strings may cross, and Draw may repeat.
 
 ## Calibration and verification
 
-Run `npm run balance` to evaluate seeds 1–128 and the 24 offered boards. An optional integer argument changes the population size. The bot scores each legal complete turn after resolving its snaps and knot. Every turn must wind at least one notch, so its evaluation looks one forced turn ahead and penalizes snaps that even the gentlest next turn cannot avoid. It also penalizes tension and snaps taken.
+Run `npm run balance` to evaluate seeds 1–128 and the 24 offered boards. An optional integer argument changes the population size. Targets are calibrated against a planner: the beam search below at width 3. The one-move bot is still reported, but it never sees a peg's delayed value and scores a median of about 22. The bot scores each legal complete turn after resolving its snaps and knot. Every turn must wind at least one notch, so its evaluation looks one forced turn ahead and penalizes snaps that even the gentlest next turn cannot avoid. It also penalizes tension and snaps taken.
 
-| Target | Points | Bot wins on seeds 1–128 | Bot wins on offered boards |
+| Target | Points | Planner wins on seeds 1–128 | Planner wins on offered boards |
 | --- | ---: | ---: | ---: |
-| Lesson | 34 | 80.5% | 95.8% |
-| Standard | 64 | 41.4% | 54.2% |
-| Distinction | 104 | 10.9% | 29.2% |
+| Lesson | 41 | 80.5% | 83.3% |
+| Standard | 62 | 40.6% | 54.2% |
+| Distinction | 91 | 12.5% | 20.8% |
 
 Human difficulty remains to be tested. The solver uses a separate beam search with a width of six, considering the three free turns and the first paid turn. Run `node scripts/solve.ts 20` to see a winning replay. Search is bounded and does not establish optimality. The test suite regenerates every offered solution and replays it through the public API. All 24 reach Standard over 24 turns.
 
-`npm test` passes 24 tests, including hand-derived contact, release, simultaneous catches, ordered catches, a full revolution, Pull, and snap fixtures. `npm run check` passes strict TypeScript checking.
+`npm test` passes 26 tests, including hand-derived contact, release, simultaneous catches, ordered catches, a full revolution, Pull, and snap fixtures. `npm run check` passes strict TypeScript checking.
 
 ## Experiments
 

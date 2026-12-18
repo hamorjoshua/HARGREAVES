@@ -76,6 +76,40 @@ export function clear(s: State, hole: number) {
 // Contact means a change of side against the moving segment, including a
 // hit exactly at the far boundary. For a straight rotating chord the two
 // edges can cross, so taking their convex hull would give false catches.
+// A peg placed within PIN_RANGE of exactly one string segment presses into
+// that string, which bends around it on the far side. The hole must lie inside
+// the segment, not near its ends, and no other peg may sit in the triangle the
+// pushed string sweeps.
+export function pinTarget(s: State, hole: number) {
+  if (s.pegs[hole]) return undefined
+  const p = holes[hole]!
+  let found: { string: number; index: number; side: number } | undefined
+  for (let string = 0; string < s.strings.length; string++) {
+    const c = s.strings[string]!
+    if (!c.intact) continue
+    const path = points(s, c)
+    for (let i = 1; i < path.length; i++) {
+      const a = path[i - 1]!,
+        b = path[i]!
+      const t = dot(a, p, b) / dot(a, b, b)
+      if (t <= 0.05 || t >= 0.95) continue
+      const foot = { x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) }
+      if (distance(p, foot) >= C.PIN_RANGE) continue
+      const side = Math.sign(turn(a, p, b))
+      if (found || !side) return undefined
+      for (let other = 0; other < C.HOLES; other++) {
+        if (!s.pegs[other]) continue
+        const q = holes[other]!
+        if (distance(q, a) <= C.EPS || distance(q, b) <= C.EPS) continue
+        const d = [turn(a, p, q), turn(p, b, q), turn(b, a, q)]
+        if (d.every((x) => x <= C.EPS) || d.every((x) => x >= -C.EPS)) return undefined
+      }
+      found = { string, index: i - 1, side }
+    }
+  }
+  return found
+}
+
 function catches(pegs: number[], a: Point, b: Point, endA: Point, endB: Point) {
   const hits: Bend[] = []
   const before = distance(a, b) * C.EPS

@@ -9,6 +9,8 @@ import {
   tension,
   drawValue,
   stringValue,
+  pinTarget,
+  simulateAction,
   type Event,
   type Cord,
 } from '../src/engine/index.ts'
@@ -203,4 +205,29 @@ test('link payment applies only to player-placed bends when enabled', () => {
   assert.equal(drawValue(s), base + 1)
   removePeg(s, 0)
   assert.equal(s.playerPegs[0], false)
+})
+
+test('a peg pressed beside a string bends it on the far side', () => {
+  // h0 sits at 30°, radius R_IN: 0.175 to the right of the vertical diameter.
+  const { s, c } = diametric([])
+  s.rotation = 11
+  s.turn = 1
+  const { state, events } = simulateAction(s, { type: 'peg', hole: 0, notches: 1 })
+  const pinned = state.strings[0]!
+  assert.equal(pinned.bends.length, 1)
+  assert.equal(pinned.bends[0]!.hole, 0)
+  const h0 = { x: C.R_IN * Math.sin(Math.PI / 6), y: C.R_IN * Math.cos(Math.PI / 6) }
+  const expected = Math.hypot(h0.x, 1 - h0.y) + Math.hypot(h0.x, 1 + h0.y)
+  assert.ok(Math.abs(length(state, pinned) - expected) < 1e-9)
+  assert.ok(state.playerPegs[0])
+  assert.equal(events.find((e) => e.type === 'peg')!.string, 0)
+  assert.equal(c.bends.length, 0, 'input state unchanged')
+})
+
+test('a pin is refused when another peg lies in the pushed triangle', () => {
+  const { s } = diametric([6])
+  assert.equal(pinTarget(s, 0), undefined)
+  const { s: open } = diametric([])
+  assert.deepEqual(pinTarget(open, 0), { string: 0, index: 0, side: pinTarget(open, 0)!.side })
+  assert.equal(pinTarget(open, 7), undefined, 'h7 is too far from the string')
 })

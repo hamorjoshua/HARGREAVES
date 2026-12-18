@@ -9,9 +9,10 @@ export const C = {
   SUBSTEPS: 30,
   START_PEGS: 3,
   PEG_CLEARANCE: 0.05,
-  FREE_NOTCHES: 3,
+  PIN_RANGE: 0.18, // a peg this close to one string segment presses into it
+  FREE_NOTCHES: 2,
   EFFORT_COST: 1,
-  KNOT_EVERY: 4,
+  KNOT_EVERY: 8,
   TURNS: 24,
   SNAP_LIMIT: 3,
   DRAW_BASE: 1,

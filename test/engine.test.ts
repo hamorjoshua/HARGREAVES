@@ -70,7 +70,7 @@ test('gate, effort, slack and knot order', () => {
   assert.equal(gateString(a).snap, old.snap + C.SLACK_UNIT)
   assert.equal(gateString(a).rest, old.rest + C.SLACK_UNIT)
   let b = simulateAction(a, { type: 'decline', notches: 4 }).state
-  assert.equal(b.effort, 1)
+  assert.equal(b.effort, (4 - C.FREE_NOTCHES) * C.EFFORT_COST)
   while (b.turn % C.KNOT_EVERY !== 0) b = simulateAction(b, { type: 'decline', notches: 1 }).state
   b.pegs.fill(false)
   const { state: d, events } = simulateAction(b, { type: 'decline', notches: 1 })
@@ -125,7 +125,7 @@ test('the last turn includes gate action, knot and final scoring', () => {
     events.slice(-3).map((e) => e.type),
     ['peg', 'knot', 'end'],
   )
-  assert.equal(score(state), 7 - 2 - C.SNAP_COST * state.snaps)
+  assert.equal(score(state), 7 - 1 - (4 - C.FREE_NOTCHES) * C.EFFORT_COST - C.SNAP_COST * state.snaps)
   assert.throws(() => simulateAction(state, { type: 'decline', notches: 1 }), RangeError)
 })
 

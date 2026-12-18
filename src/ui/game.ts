@@ -26,6 +26,7 @@ import {
   C,
   gate,
   gateString,
+  pinTarget,
   points,
   length,
   holes,
@@ -42,13 +43,13 @@ import {
 
 const words = ['Peg', 'Pull', 'Draw', 'Slack']
 const guide = [
-  'Place a peg in a highlighted hole clear of all strings.',
+  'Place a peg in a highlighted hole. A hole right beside a string presses into it and bends it at once.',
   'Remove a peg. Strings spring toward a straight line and can catch other pegs along the way.',
   'Score every intact string: 1 per bend, 1 extra for every bend of at least 90°, doubled on a tight string.',
   'Loosen the string at the gate. Each of four uses increases its rest and snap lengths by 0.2.',
 ]
-const instructions = `<p><b>Wind strings onto pegs, then Draw to score.</b> Drag the ring clockwise or tap a symbol to bring it to the top gate. The first three notches of each turn are free. Each extra notch costs 1 point.</p>
-<p>Strings wind around pegs and get thicker under tension. Draw scores the bends on every intact string, and a string past half its tension pays double. A string that stretches too far snaps and pops its sharpest peg. Crossing strings are safe. A new peg appears every fourth turn if there’s room.</p>
+const instructions = `<p><b>Wind strings onto pegs, then Draw to score.</b> Drag the ring clockwise or tap a symbol to bring it to the top gate. The first two notches of each turn are free. Each extra notch costs 1 point.</p>
+<p>Strings wind around pegs and get thicker under tension. Draw scores the bends on every intact string, and a string past half its tension pays double. A string that stretches too far snaps and pops its sharpest peg. Crossing strings are safe. Your own pegs are how strings gain bends: press one beside a string to bend it now, or set one where a string will sweep. A stray peg appears every eighth turn if there’s room.</p>
 <p>Play 24 turns or until three strings snap. Each snap costs 8 points. A snapped string stops scoring and can no longer take Slack.</p>`
 let stage: ReturnType<typeof wind> | undefined
 let selected = 0,
@@ -123,9 +124,18 @@ function render(event?: Event, peek = 0) {
         return target(
           scale(p, R),
           enabled ? 'hole-' + i : '',
-          (peg ? 'Remove peg ' : 'Place peg ') + (i + 1),
+          (peg ? 'Remove peg ' : pinTarget(s, i) ? 'Press peg into string at ' : 'Place peg ') + (i + 1),
           (enabled || front
-            ? disc(23, front && event?.type === 'snap' ? danger : gold, ink, 2)
+            ? disc(
+                23,
+                front && event?.type === 'snap'
+                  ? danger
+                  : enabled && !peg && pinTarget(s, i)
+                    ? '#b9a3e3' // presses into a string
+                    : gold,
+                ink,
+                2,
+              )
             : '') +
             (peg
               ? disc(15, s.flags.LINK_PAYMENT && s.playerPegs[i] ? mint : gold, ink, 2.5) +
@@ -178,7 +188,7 @@ function render(event?: Event, peek = 0) {
     ? s.strings.map((c) => (c.intact ? length(s, c).toFixed(2) : '×')).join('  ·  ')
     : peek || selected
       ? notches(peek || selected)
-      : `<span class="row">${icon('cw')} Clockwise</span><span class="divider"></span>3 free notches per turn`
+      : `<span class="row">${icon('cw')} Clockwise</span><span class="divider"></span>${C.FREE_NOTCHES} free notches per turn`
   const details =
     stats(
       stat('Turn', Math.min(s.turn, C.TURNS), C.TURNS, 'round'),
@@ -249,7 +259,7 @@ function controls(s: State) {
         : a.type === 'slack'
           ? 'Loosen the highlighted string.'
           : a.type === 'peg'
-            ? 'Tap a highlighted hole to place a peg.'
+            ? 'Tap a gold hole to place a peg, or a purple hole to press one into a string.'
             : 'Tap a peg to remove it.'
     return prompt(
       word,
