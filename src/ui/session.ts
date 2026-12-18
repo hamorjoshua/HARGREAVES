@@ -38,15 +38,15 @@ function write(key: string, value: unknown) {
   }
 }
 function tool(key: string, label: string, glyph = key, disabled = false) {
-  return `<button data-key="${key}" aria-label="${label}" title="${label}" class="circle" ${disabled ? 'disabled' : ''}>${icon(glyph, 21)}</button>`
+  return `<button data-key="${key}" aria-label="${label}" title="${label}" class="tool" ${disabled ? 'disabled' : ''}>${icon(glyph, 42, disabled ? '-disabled' : '')}</button>`
 }
 function open(title: string, body: string) {
-  modal.innerHTML = `<section class="dialog-head"><h2 id="dialog-title">${title}</h2>${tool('close', 'Close')}</section>${body}`
+  modal.innerHTML = `<section class="dialog-head"><h2 id="dialog-title">${title}</h2>${tool('close', 'Close')}</section><div class="pages">${body}</div>`
   if (!modal.open) modal.showModal()
-  modal.scrollTop = 0
+  $('.pages').scrollTop = 0
 }
 function options(label: string, key: string, values: readonly string[], current: number) {
-  return `<div class="options"><h3>${label}</h3><div>${values.map((v, i) => btn(key + '-' + i, v, i === current ? 'active' : '')).join('')}</div></div>`
+  return `<div class="options">${label ? '<h3>' + label + '</h3>' : ''}<div>${values.map((v, i) => `<button data-key="${key}-${i}" class="${i === current ? 'active' : ''}" aria-pressed="${i === current}">${v}</button>`).join('')}</div></div>`
 }
 const previewModes = ['off', 'partial', 'full'] as const
 export class Session {
@@ -78,52 +78,53 @@ export class Session {
   private store() {
     write(this.storage, [...this.history, this.state])
   }
-  private settings() {
-    const exp = this.game.experiments
-    open(
-      'Settings',
-      options(
-        'Target',
-        'goal',
-        levels.map((v, i) => v + ' · ' + this.tiers[i]),
-        this.prefs.level,
-      ) +
-        options('Playback', 'speed', ['Normal', 'Half speed', 'Instant'], this.prefs.speed) +
-        options('Preview', 'preview', ['Off', 'Partial', 'Full'], this.prefs.preview) +
-        '<p>Drag the ring or hold a position to see which strings will catch or how they bend.</p>' +
-        '<details><summary>Experimental rules</summary><p>Changes start a fresh game. Targets were tested with the base rules.</p>' +
-        Object.entries(exp)
+  private dealIndex = 0
+  private settings(experiments = false) {
+    const tabs = options('', 'tab', ['Play', 'Experiments'], experiments ? 1 : 0)
+    const body = experiments
+      ? '<p>Applying experimental rules restarts this board.</p><div class="experiments">' +
+        Object.entries(this.game.experiments)
           .map(
             ([key, label]) =>
-              `<label><input type="checkbox" value="${key}" ${this.state.flags[key as keyof Flags] ? 'checked' : ''}>${label}</label>`,
+              `<button role="switch" aria-checked="${!!this.state.flags[key as keyof Flags]}" data-key="flag-${key}"><span></span>${label}</button>`,
           )
           .join('') +
-        btn('apply', 'Restart with these rules', 'primary') +
-        '</details>' +
-        '<p class="muted">Board ' +
+        '</div>' +
+        btn('apply', 'Restart with these rules', 'primary')
+      : options(
+          'Target',
+          'goal',
+          levels.map((v, i) => v + ' · ' + this.tiers[i]),
+          this.prefs.level,
+        ) +
+        options('Playback', 'speed', ['Normal', 'Half speed', 'Instant'], this.prefs.speed) +
+        options('Preview', 'preview', ['Off', 'Partial', 'Full'], this.prefs.preview) +
+        '<p>Hold a wheel position to preview which cords catch or see the resulting bends and lengths.</p><p class="muted">Board ' +
         this.state.seed +
-        ' · Progress saves on this device after every turn.</p>',
-    )
+        ' · Progress saves after each turn.</p>'
+    open('Settings', tabs + body)
   }
   private deal() {
-    const index = boards.findIndex((b) => b === this.state.seed)
+    this.dealIndex = (boards.indexOf(this.state.seed) + 1) % boards.length
     open(
       'New game',
-      `<p>Restart board ${this.state.seed} or play a different deal. Your current progress will be replaced.</p>
- <label>Board<select id="next">${boards.map((b, i) => `<option value="${b}" ${i === (index + 1) % boards.length ? 'selected' : ''}>Board ${b}</option>`).join('')}</select></label>
- <div class="choices">${btn('restart', 'Restart board')}${btn('deal', 'New game', 'primary')}</div>`,
+      `<p>Restart board ${this.state.seed} or select a new board. Starting over replaces your saved progress.</p>
+    <div class="deals">${boards.map((v, i) => `<button aria-label="Board ${v}" data-key="select-${i}" aria-pressed="${i === this.dealIndex}">${v}</button>`).join('')}</div>
+    <div class="choices">${btn('restart', 'Restart board')}${btn('deal', 'Play ' + boards[this.dealIndex], 'primary')}</div>`,
     )
   }
+
   private help(index = 0) {
     const g = this.game
     open(
-      'How to play',
-      g.instructions +
+      'Pattern Book',
+      '<img class="diagram" src="./art/diagram.webp" alt="The turning wheel winds yarn around a pin">' +
+        g.instructions +
         '<div class="guide">' +
         g.words
           .map(
             (w, i) =>
-              `<div id="word${i}" class="${i + 1 === index ? 'focus' : ''}">${icon(w, 26)}<div><h3>${w}</h3><p>${g.guide[i]}</p></div></div>`,
+              `<div id="word${i}" class="${i + 1 === index ? 'focus' : ''}">${icon(w, 46)}<div><h3>${w}</h3><p>${g.guide[i]}</p></div></div>`,
           )
           .join('') +
         '</div>' +
@@ -143,22 +144,30 @@ export class Session {
       this.cancel?.()
       return
     }
-    if (key === 'settings') this.settings()
-    else if (key === 'close') modal.close()
+    if (key === 'settings' || name === 'tab') this.settings(n === '1')
+    else if (name === 'select') {
+      this.dealIndex = Number(n)
+      modal
+        .querySelectorAll<HTMLButtonElement>('.deals button')
+        .forEach((b, i) => b.setAttribute('aria-pressed', String(i === this.dealIndex)))
+      $('[data-key=deal]').textContent = 'Play ' + boards[this.dealIndex]
+    } else if (name === 'flag') {
+      const control = $('[data-key="' + key + '"]')
+      control.setAttribute('aria-checked', String(control.getAttribute('aria-checked') !== 'true'))
+    } else if (key === 'close') modal.close()
     else if (key === 'help' || name === 'info') this.help(name === 'info' ? Number(n) + 1 : 0)
     else if (key === 'new') this.deal()
     else if (key === 'apply' || key === 'deal' || key === 'restart') {
       const flags =
         key === 'apply'
           ? Object.fromEntries(
-              [...modal.querySelectorAll<HTMLInputElement>('input')].map((i) => [
-                i.value,
-                i.checked,
+              [...modal.querySelectorAll<HTMLButtonElement>('[role=switch]')].map((el) => [
+                el.dataset.key!.slice(5),
+                el.getAttribute('aria-checked') === 'true',
               ]),
             )
           : this.state.flags
-      const seed =
-        key === 'deal' ? Number(($('select') as HTMLSelectElement).value) : this.state.seed
+      const seed = key === 'deal' ? boards[this.dealIndex]! : this.state.seed
       this.state = initial(seed, flags)
       this.history = []
       this.finish()
@@ -213,7 +222,9 @@ export class Session {
       `<h1>${this.game.name}</h1><div>${tool('undo', 'Undo', 'undo', !undo)}${tool('new', 'New game', 'restart')}${tool('help', 'How to play')}${tool('settings', 'Settings')}</div>`
     $('#board').innerHTML = field + '<div class="caption">' + below + '</div>'
     $('#bottom').innerHTML =
+      '<section class="ledger">' +
       details +
+      '</section>' +
       `<div class="actions" aria-live="polite">${end ? prompt(achieved || 'Game complete', value + ' points · ' + (value >= this.target ? 'Target reached' : 'Target ' + this.target), btn('restart', 'Play again') + btn('new', 'New game', 'primary'), 'Draw') : action}</div>` +
       actionKey(this.game.words)
     document.body.classList.toggle('playing', this.playing)
@@ -227,6 +238,18 @@ export class Session {
       document.querySelector('.actions')?.scrollIntoView({ block: 'nearest' })
   }
   init() {
+    document.addEventListener(
+      'error',
+      (event) => {
+        const el = event.target
+        if (!(el instanceof HTMLImageElement || el instanceof SVGImageElement)) return
+        const attr = el instanceof HTMLImageElement ? 'src' : 'href'
+        const url = el.getAttribute(attr)
+        if (url?.endsWith('.webp') && url.startsWith('./art/'))
+          el.setAttribute(attr, url.slice(0, -4) + 'png')
+      },
+      true,
+    )
     const g = this.game
     document.body.dataset.game = g.name
     const keyFor = (e: Event) =>

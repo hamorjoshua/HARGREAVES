@@ -1,26 +1,20 @@
 import { Session } from './session.ts'
 import {
-  ink,
-  white,
-  danger,
-  gold,
-  mint,
-  disc,
   each,
+  sprite,
   group,
-  mark,
   scale,
   xy,
-  ticks,
-  line,
+  mark,
   radial,
   target,
   svg,
-  icon,
-  btn,
   stats,
   stat,
   prompt,
+  btn,
+  icon,
+  picture,
 } from './art.ts'
 import {
   C,
@@ -44,13 +38,13 @@ import {
 
 const words = ['Peg', 'Pull', 'Draw', 'Slack']
 const guide = [
-  'Place a peg in a highlighted hole. A hole right beside a string presses into it and bends it at once.',
+  'Place a peg in a gold hole or use an indigo hole to bend a string at once.',
   'Remove a peg. Strings spring toward a straight line and can catch other pegs along the way.',
   'Score every intact string: 1 per bend, 1 extra for every bend of at least 90°, doubled on a tight string.',
   'Loosen the string at the gate. Each of four uses increases its rest and snap lengths by 0.2.',
 ]
 const instructions = `<p><b>Wind strings onto pegs, then Draw to score.</b> Drag the ring clockwise or tap a symbol to bring it to the top gate. The first two notches of each turn are free. Each extra notch costs 1 point.</p>
-<p>Strings wind around pegs and get thicker under tension. Draw scores the bends on every intact string, and a string past half its tension pays double. A string that stretches too far snaps and pops its sharpest peg. Crossing strings are safe. Your own pegs are how strings gain bends: press one beside a string to bend it now, or set one where a string will sweep. A stray peg appears every eighth turn if there’s room. The line under the ring counts down to it, and a dashed red circle marks its hole. A string at half tension or more carries a ×2 tag.</p>
+<p>Each dye marks one string. Thick, pale yarn is close to snapping. Draw scores all intact strings. A ×2 tag doubles a string’s bend score at half tension or more. A string that stretches too far snaps and pops its sharpest peg. Crossing strings are safe. Place an ivory peg beside a string to bend it now, or in its path to catch it later. A stray peg appears every eighth turn if there’s room. The line under the ring counts down to it, and a dashed red circle marks its hole.</p>
 <p>Play 24 turns or until three strings snap. Each snap costs 8 points. A snapped string stops scoring and can no longer take Slack.</p>`
 let stage: ReturnType<typeof wind> | undefined
 let selected = 0,
@@ -71,18 +65,8 @@ const game = new Session({
   experiments: { LINK_PAYMENT: 'Draw +1 per bend on a peg you placed' },
 })
 const R = 249
-const base =
-  disc(281, '#c9bcec', ink, 3) +
-  disc(272, 'none', ink, 1.5) +
-  disc(216, '#f1edf7', ink, 2.5) +
-  disc(206, 'none', '#a49bb7', 1.3) +
-  [C.R_IN, C.R_OUT]
-    .map((r) => disc(R * r, 'none', '#a49bb7', 1.5, 0, 0, 'stroke-dasharray="5 6"'))
-    .join('') +
-  each(6, (i) => line(radial(i * 30, 206), radial(i * 30 + 180, 206), '#d9d3e1', 1.1))
-const trim =
-  ticks(120, 268, 7, 13) +
-  each(12, (i) => group(radial(30 * i + 15, 242), disc(4.6, white, ink, 1.5)))
+const base = sprite('board-pillow', 640)
+const dyes = ['#2B4C6F', '#A83832', '#C9962E', '#36726D', '#684366', '#7D6E57']
 const cost = (n: number) => Math.max(0, n - C.FREE_NOTCHES) * C.EFFORT_COST
 function render(event?: Event, peek = 0) {
   const forecast = peek && game.preview !== 'off' ? wind(game.state, peek) : undefined
@@ -91,74 +75,74 @@ function render(event?: Event, peek = 0) {
   const offset = peek && !full ? peek : 0
   const active = !event && !peek && !isTerminal(game.state)
   const catches = forecast?.events.filter((e) => e.type === 'catch').map((e) => e.string) ?? []
-  const plate = base + `<g transform="rotate(${(s.rotation + offset) * 30})">${trim}</g>`
+  const wheel = `<g transform="rotate(${(s.rotation + offset) * 30})">${sprite('ring-wheel', 640)}</g>`
   const strings = s.strings
     .map((c, i) => {
       if (!c.intact) return ''
       const hot = !full && catches.includes(i)
-      const drawing = stage?.actions.some((a) => a.type === 'draw') && gate(s) % 4 === 2
+      const drawing = stage?.actions.some((a) => a.type === 'draw')
       const chosen = stage && !event && (drawing || gateString(s) === c)
       const ratio = tension(s, c)
-      const tight = ratio >= C.TIGHT_AT - C.EPS
-      // Tension keeps its color while a Draw is staged, so tight strings stay legible.
-      const color =
-        ratio > 0.78
-          ? danger
-          : hot
-            ? '#7347ad'
-            : tight
-              ? '#3a2c55'
-              : chosen && !drawing
-                ? ink
-                : '#685f7b'
+      const width = (hot || chosen ? 7.6 : 5.8) + ratio * 3.8
       const path = pathOf(s, i)
-      return `<polyline points="${path}" fill="none" stroke="${white}" stroke-width="${5 + ratio * 5}" stroke-linejoin="round"/>
- <polyline points="${path}" fill="none" stroke="${color}" stroke-width="${(hot || chosen ? 4.5 : 2.8) + ratio * 5}" stroke-linejoin="round"/>`
+      const pitch = Math.max(4, (length(s, c) * R) / 75)
+      const ply = `stroke-dasharray="${pitch * 0.32} ${pitch * 0.68}" stroke-opacity=".45"`
+      const stroke = (color: string, w: number, style = '') =>
+        `<polyline points="${path}" stroke="${color}" stroke-width="${w}" ${style}/>`
+      // Keep each dye visible through the sheen, including during Draw.
+      return (
+        `<g class="${ratio > 0.8 ? 'warning' : ''}" fill="none" stroke-linejoin="round">` +
+        stroke(
+          '#28190d',
+          width + 3,
+          'opacity=".65" transform="translate(0 2)" filter="url(#soft)" style="mix-blend-mode:multiply"',
+        ) +
+        stroke(dyes[i]!, width) +
+        stroke('#ffe6af', width * 0.65, ply) +
+        stroke(
+          '#fff5dc',
+          width * (0.46 - 0.18 * ratio),
+          `opacity="${0.24 + ratio * 0.76}" transform="translate(0 -1)"`,
+        ) +
+        '</g>'
+      )
     })
     .join('')
-  // Drawn above the pegs so no peg hides a tag.
   const badges = s.strings
     .map((c) => (c.intact && tension(s, c) >= C.TIGHT_AT - C.EPS ? doubleBadge(s, c) : ''))
     .join('')
   const stray = !event && !isTerminal(s) ? strayPeg(s) : undefined
-  const sockets = (foreground: boolean) =>
-    holes
-      .map((p, i) => {
-        const enabled = !!(active && stage?.actions.some((a) => 'hole' in a && a.hole === i))
-        const used = s.strings.some((c) => c.bends.some((b) => b.hole === i))
-        const peg = s.pegs[i]
-        const front = event?.hole === i
-        if (!!(enabled || peg || front) !== foreground) return ''
-        return target(
-          scale(p, R),
-          enabled ? 'hole-' + i : '',
-          (peg ? 'Remove peg ' : pinTarget(s, i) ? 'Press peg into string at ' : 'Place peg ') + (i + 1),
-          (enabled || front
-            ? disc(
-                23,
-                front && event?.type === 'snap'
-                  ? danger
-                  : enabled && !peg && pinTarget(s, i)
-                    ? '#b9a3e3' // presses into a string
-                    : gold,
-                ink,
-                2,
-              )
-            : '') +
-            (stray?.hole === i && !peg && foreground === false
-              ? disc(17, 'none', danger, 2, 0, 0, 'stroke-dasharray="4 4"')
-              : '') +
-            (peg
-              ? disc(15, s.flags.LINK_PAYMENT && s.playerPegs[i] ? mint : gold, ink, 2.5) +
-                disc(used ? 7 : 4, ink) +
-                (used ? disc(20, 'none', ink, 1.7) : '')
-              : enabled
-                ? mark('plus', 27)
-                : disc(9, '#c8bfda', ink, 1.5) + disc(4, ink)),
-          21,
+  const sockets = holes
+    .map((p, i) => {
+      const enabled = active && stage?.actions.some((a) => 'hole' in a && a.hole === i)
+      const peg = s.pegs[i]
+      const pin = !peg && enabled && pinTarget(s, i)
+      const used = peg && s.strings.some((c) => c.intact && c.bends.some((b) => b.hole === i))
+      // A non-player peg added to a vacant hole is a periodic snag pin.
+      const knot =
+        (event?.type === 'knot' && event.hole === i) ||
+        [...game.history, game.state].some(
+          (prev) =>
+            !prev.pegs[i] ||
+            prev.playerPegs[i] ||
+            (prev.nextKnot !== s.nextKnot && s.knots[(s.nextKnot + C.HOLES - 1) % C.HOLES] === i),
         )
-      })
-      .join('')
+      const wood = s.playerPegs[i] ? 'peg-bone' : knot ? 'peg-knot' : 'peg-wood'
+      return target(
+        scale(p, R),
+        enabled ? 'hole-' + i : '',
+        (peg ? 'Remove peg ' : pin ? 'Press peg into string at ' : 'Place peg ') + (i + 1),
+        (enabled
+          ? sprite(pin ? 'hole-pin-target' : 'hole-target', 49)
+          : used
+            ? sprite('ring-selected', 42)
+            : '') +
+          (peg ? sprite(wood, 37) : '') +
+          (stray?.hole === i && !peg ? sprite('marker-stray-hole', 58) : '') +
+          (event?.hole === i && event.type === 'pop' ? sprite('fray', 54) : ''),
+      )
+    })
+    .join('')
   const ring = each(12, (i) => {
     const pos = (i + s.rotation + offset) % 12
     const n = (12 - pos) % 12
@@ -172,60 +156,72 @@ function render(event?: Event, peek = 0) {
       radial(angle, R),
       active && !stage && !top ? 'notch-' + n : '',
       word + ' · ' + n + (n === 1 ? ' notch · ' : ' notches · ') + cost(n) + ' effort',
-      (chosen ? disc(42, gold, ink, 2) : '') +
-        disc(
-          36,
-          top ? gold : chosen ? '#ffecb8' : faded ? '#e3dfeb' : white,
-          ink,
-          2.5,
-          0,
-          0,
-          top ? '' : 'class="bowl"',
-        ) +
-        `<g opacity="${faded ? 0.4 : 1}">${mark(word, 32)}</g>` +
+      (chosen || top ? sprite('ring-target', 87) : '') +
+        `<g opacity="${faded ? 0.45 : 1}">${mark(word, 69, 0, 0, top || chosen ? '-active' : '')}</g>` +
         group(
-          radial(angle + 180, 34),
-          intact ? disc(5, ink, white, 1.5) : disc(6, white, danger, 2),
+          radial(angle + 180, 36),
+          intact
+            ? sprite('socket', 14)
+            : `<g transform="rotate(${angle})">${sprite('fray', 37)}</g>`,
         ),
       36,
     )
   })
   const snap =
-    event?.type === 'snap'
-      ? group(scale(holes[event.hole!]!, R), disc(26, danger, ink, 2) + mark('close', 32))
+    event?.type === 'snap' && event.hole != null
+      ? group(scale(holes[event.hole]!, R), sprite('fray', 56))
       : ''
-  const pointer = `<path d="M-14 -310H14L0 -291Z" stroke-linejoin="round" stroke="${ink}" stroke-width="2.6" fill="${gold}"/>`
-  const below = full
-    ? s.strings.map((c) => (c.intact ? length(s, c).toFixed(2) : '×')).join('  ·  ')
-    : peek || selected
-      ? notches(peek || selected)
-      : `<span class="row">${icon('cw')} Clockwise</span><span class="divider"></span>${C.FREE_NOTCHES} free notches<span class="divider"></span>${
-          !stray
-            ? ''
-            : stray.hole !== undefined
-              ? 'Stray peg ' + (stray.turns === 0 ? 'this turn' : 'in ' + stray.turns + (stray.turns === 1 ? ' turn' : ' turns'))
-              : 'No room for a stray peg'
-        }`
+  const n = peek || selected
+  const countdown = !stray
+    ? ''
+    : stray.hole === undefined
+      ? 'No room for a stray peg'
+      : 'Stray peg ' +
+        (stray.turns === 0
+          ? 'this turn'
+          : 'in ' + stray.turns + (stray.turns === 1 ? ' turn' : ' turns'))
+  const ruler =
+    '<span class="detents" aria-label="Two free notches, then one point per notch">' +
+    each(C.POSITIONS - 1, (i) =>
+      picture(i < C.FREE_NOTCHES ? 'notch-free' : 'notch-paid', 18, i < n ? 'turn' : ''),
+    ) +
+    '</span>'
+  const below =
+    `<span class="row">${icon('cw')}${n ? n + ' · ' + (cost(n) ? '−' + cost(n) : 'Free') : C.FREE_NOTCHES + ' free'}</span>${ruler}<span>${countdown}</span>` +
+    (full
+      ? '<span>' +
+        s.strings.map((c) => (c.intact ? length(s, c).toFixed(2) : '×')).join(' · ') +
+        '</span>'
+      : '')
   const details =
     stats(
-      stat('Turn', Math.min(s.turn, C.TURNS), C.TURNS, 'round'),
-      stat('Score', score(s), game.target, 'Draw'),
-      stat('Snaps', s.snaps, C.SNAP_LIMIT, 'strain'),
+      stat('Turn', Math.min(s.turn, C.TURNS), C.TURNS),
+      stat('Score', score(s), game.target),
+      stat(
+        'Snaps',
+        s.snaps,
+        C.SNAP_LIMIT,
+        '<span class="breaks">' +
+          each(C.SNAP_LIMIT, (i) => picture(i < s.snaps ? 'fray' : 'socket', 16)) +
+          '</span>',
+      ),
     ) +
-    `<div class="store"><span class="row">${icon('Draw')} Draw <b>${s.drawn}</b></span><span>Effort <b>${s.effort}</b></span><span class="row">${icon('Slack')} Slack <b>${s.slack}</b></span></div>`
+    `<div class="store"><span>Draw <b>${s.drawn}</b></span><span>Effort <b>${s.effort}</b></span><span class="row">Slack <b>${s.slack}</b><span class="spools">${each(C.SLACK_USES, (i) => picture(i < s.slack ? 'spool-slack' : 'spool-empty', 22))}</span></span></div>`
   game.display(
     svg(
-      plate +
-        sockets(false) +
-        '<g id="strings">' +
+      '<defs><filter id="soft" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="1.5"/></filter></defs>' +
+        base +
+        '<g id="wheel">' +
+        wheel +
+        '</g><g id="strings">' +
         strings +
         '</g>' +
-        sockets(true) +
-        badges +
+        sockets +
         '<g id="dial">' +
         ring +
         '</g>' +
-        pointer +
+        badges +
+        sprite('gate-housing', 114, 0, -288, 74) +
         snap,
     ),
     below,
@@ -277,7 +273,7 @@ function controls(s: State) {
         : a.type === 'slack'
           ? 'Loosen the highlighted string.'
           : a.type === 'peg'
-            ? 'Tap a gold hole to place a peg, or a purple hole to press one into a string.'
+            ? 'Tap a gold hole to place a peg, or an indigo hole to bend a string.'
             : 'Tap a peg to remove it.'
     return prompt(
       word,
@@ -328,17 +324,18 @@ function eventTitle(e: Event) {
 // A ×2 tag at the middle of a tight string's longest segment.
 function doubleBadge(s: State, c: State['strings'][number]) {
   const pts = points(s, c).map((p) => scale(p, R))
-  let best = 0, at = { x: 0, y: 0 }
+  let best = 0,
+    at = { x: 0, y: 0 }
   for (let j = 1; j < pts.length; j++) {
-    const a = pts[j - 1]!, b = pts[j]!
+    const a = pts[j - 1]!,
+      b = pts[j]!
     const d = Math.hypot(b.x - a.x, b.y - a.y)
-    if (d > best) { best = d; at = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } }
+    if (d > best) {
+      best = d
+      at = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+    }
   }
-  return group(
-    at,
-    `<rect x="-24" y="-15" width="48" height="30" rx="15" fill="${gold}" stroke="${ink}" stroke-width="2.4"/>` +
-      `<text y="7.5" font-size="21" font-weight="700" text-anchor="middle" fill="${ink}">×2</text>`,
-  )
+  return group(at, sprite('badge-x2', 54, 0, 0, 34))
 }
 function pathOf(s: State, i: number) {
   return points(s, s.strings[i]!)
@@ -348,6 +345,7 @@ function pathOf(s: State, i: number) {
 // The pegs stay fixed. Only move the endpoints between two engine events.
 function sweep(previous: State, next: State, duration: number) {
   const g = document.querySelector('#dial')!
+  const wheel = document.querySelector('#wheel')!
   const lines = document.querySelectorAll('#strings polyline')
   const start = performance.now()
   function frame(now: number) {
@@ -356,12 +354,12 @@ function sweep(previous: State, next: State, duration: number) {
     const rotation = previous.rotation + (next.rotation - previous.rotation) * f
     const state = { ...(f === 1 ? next : previous), rotation }
     g.setAttribute('transform', 'rotate(' + (rotation - next.rotation) * 30 + ')')
+    wheel.setAttribute('transform', g.getAttribute('transform')!)
     let j = 0
-    state.strings.forEach((c, i) => {
+    next.strings.forEach((c, i) => {
       if (!c.intact) return
       const path = pathOf(state, i)
-      lines[j++]!.setAttribute('points', path)
-      lines[j++]!.setAttribute('points', path)
+      for (let layer = 0; layer < 4; layer++) lines[j++]!.setAttribute('points', path)
     })
     if (f < 1) requestAnimationFrame(frame)
   }
