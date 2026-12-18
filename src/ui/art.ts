@@ -59,8 +59,6 @@ export function target(p: Point, key: string, label: string, body: string, r = 2
     key ? `data-key="${key}" aria-label="${label}" role="button" tabindex="0" class="target"` : '',
   )
 }
-export const actionKey = (words: string[]) =>
-  `<div class="legend">${words.map((word, i) => `<button data-key="info-${i}" aria-label="About ${word}">${icon(word, 40)}${word}</button>`).join('')}</div>`
 export const btn = (key: string, title: string, cls = '') =>
   `<button class="${cls}" data-key="${key}">${title}</button>`
 export const stat = (label: string, value: number | string, total?: string | number, detail = '') =>

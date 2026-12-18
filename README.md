@@ -17,7 +17,7 @@ npm ci
 npm run dev
 ```
 
-Open the local URL from Vite. Tap a symbol below the board for a quick action guide, or use the book for the full rules. Settings control the score target, playback speed, previews and experimental rules. The curved arrow undoes a choice or a turn. The circular arrow opens the deal selector. Completed turns save in this browser on this device.
+Open the local URL from Vite. Open the book for the rules and illustrated action guide. Settings control the score target, playback speed, previews and experimental rules. The curved arrow undoes a choice or a turn. The circular arrow opens the deal selector. Completed turns save in this browser on this device.
 
 ## Install and play offline
 

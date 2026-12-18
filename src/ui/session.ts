@@ -1,7 +1,7 @@
 import '../frame/frame.css'
 import './style.css'
 import { start } from '../frame/start.ts'
-import { brand, icon, btn, actionKey, prompt } from './art.ts'
+import { brand, icon, btn, prompt } from './art.ts'
 import { initial, isTerminal, score, type Flags, type State } from '../engine/index.ts'
 import { boards, targets } from '../engine/boards.ts'
 
@@ -114,22 +114,14 @@ export class Session {
     )
   }
 
-  private help(index = 0) {
+  private help() {
     const g = this.game
     const guide =
-      '<div class="guide">' +
+      '<h3 class="guide-title">Actions</h3><div class="guide">' +
       g.words
-        .map(
-          (w, i) =>
-            `<div id="word${i}" class="${i + 1 === index ? 'focus' : ''}">${icon(w, 46)}<div><h3>${w}</h3><p>${g.guide[i]}</p></div></div>`,
-        )
+        .map((w, i) => `<div>${icon(w, 46)}<div><h3>${w}</h3><p>${g.guide[i]}</p></div></div>`)
         .join('') +
       '</div>'
-    if (index) {
-      open('Actions', guide + btn('help', 'How to play', 'primary'))
-      $('#word' + (index - 1)).scrollIntoView({ block: 'nearest' })
-      return
-    }
     open(
       'How to play',
       '<img class="diagram" src="./art/diagram.webp" alt="The turning wheel winds yarn around a pin">' +
@@ -163,7 +155,7 @@ export class Session {
       const control = $('[data-key="' + key + '"]')
       control.setAttribute('aria-checked', String(control.getAttribute('aria-checked') !== 'true'))
     } else if (key === 'close') modal.close()
-    else if (key === 'help' || name === 'info') this.help(name === 'info' ? Number(n) + 1 : 0)
+    else if (key === 'help') this.help()
     else if (key === 'new') this.deal()
     else if (key === 'apply' || key === 'deal' || key === 'restart') {
       const flags =
@@ -226,7 +218,7 @@ export class Session {
     this.cancel = undefined
     this.playing = false
   }
-  display(field: string, below: string, details: string, action: string) {
+  display(field: string, caption: string, details: string, action: string) {
     const end = !this.playing && isTerminal(this.state)
     const undo = this.history.length || this.game.pending()
     const value = score(this.state)
@@ -234,13 +226,11 @@ export class Session {
     $('#top').innerHTML =
       `<div class="identity">${brand}<h1>${this.game.name}</h1><span class="board-number">Board ${this.state.seed}</span></div>
        <div class="tools">${tool('undo', 'Undo', 'undo', !undo)}${tool('new', 'New game', 'restart')}${tool('help', 'How to play')}${tool('settings', 'Settings')}</div>`
-    $('#board').innerHTML = field + '<div class="caption">' + below + '</div>'
+    $('#board').innerHTML = field
     $('#bottom').innerHTML =
-      '<section class="ledger">' +
-      details +
-      '</section>' +
-      `<div class="actions" aria-live="polite">${end ? prompt(achieved || 'Game complete', value + ' points · ' + (value >= this.target ? 'Target reached' : 'Target ' + this.target), btn('restart', 'Play again') + btn('new', 'New game', 'primary'), 'round') : action}</div>` +
-      actionKey(this.game.words)
+      `<section class="ledger">${details}</section>` +
+      `<section class="panel"><div class="caption">${caption}</div>` +
+      `<div class="actions" aria-live="polite">${end ? prompt(achieved || 'Game complete', value + ' points · ' + (value >= this.target ? 'Target reached' : 'Target ' + this.target), btn('restart', 'Play again') + btn('new', 'New game', 'primary'), 'round') : action}</div></section>`
     document.body.classList.toggle('playing', this.playing)
     if (
       !this.playing &&

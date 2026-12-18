@@ -48,7 +48,7 @@ const instructions = `<h3>Wind the strings</h3>
 <p>Your first two notches each turn are free. Each extra notch costs 1 point.</p>
 <h3>Place a peg</h3>
 <p>Put an ivory peg beside a string to bend it immediately, or in its path to catch it later. Strings can cross safely.</p>
-<p>Every eighth turn, a stray peg arrives if there’s room. The countdown below the ring tells you when. A dashed red circle shows where it would land.</p>
+<p>Every eighth turn, a stray peg arrives if there’s room. The countdown tells you when. A dashed red circle shows where it would land.</p>
 <h3>Watch the tension</h3>
 <p>Draw scores every intact string. At half tension, a string gains a ×2 tag and its bends pay double.</p>
 <p>Thick, pale yarn is close to snapping. A snap pops the peg at the sharpest bend and costs 8 points. Broken strings cannot score or take Slack.</p>
@@ -226,9 +226,7 @@ function render(event?: Event, peek = 0, moving?: State) {
       (i) => `<i class="${i < C.FREE_NOTCHES ? 'free' : ''} ${i < n ? 'turn' : ''}"></i>`,
     ) +
     '</span>'
-  const below =
-    `<span class="row">${icon('cw', 18)}${n ? n + ' · ' + (cost(n) ? '−' + cost(n) : 'Free') : C.FREE_NOTCHES + ' free'}</span>${ruler}<span>${countdown}</span>` +
-    (full ? '<span class="lengths">' + stringLengths(s) + '</span>' : '')
+  const below = `<span class="row">${icon('cw', 18)}${n ? n + ' · ' + (cost(n) ? '−' + cost(n) : 'Free') : C.FREE_NOTCHES + ' free'}</span>${ruler}<span>${countdown}</span>`
   const details =
     stats(
       stat('Turn', Math.min(totals.turn, C.TURNS), C.TURNS),
@@ -267,7 +265,10 @@ function render(event?: Event, peek = 0, moving?: State) {
             !peek
               ? 'Release to cancel.'
               : full
-                ? notches(peek) + ' · String lengths below the ring.'
+                ? notches(peek) +
+                  '<br>Lengths <span class="lengths">' +
+                  stringLengths(s) +
+                  '</span>'
                 : forecast
                   ? new Set(catches).size + ' strings catch.'
                   : 'Release to turn the ring.',
