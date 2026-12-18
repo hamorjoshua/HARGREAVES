@@ -1,11 +1,11 @@
 import { Session } from './session.ts'
+import { cordPaths, R } from './cords.ts'
 import { cost, winding } from './winding.ts'
 import {
   each,
   sprite,
   group,
   scale,
-  xy,
   mark,
   radial,
   target,
@@ -23,7 +23,6 @@ import {
   gateString,
   pinTarget,
   strayPeg,
-  points,
   length,
   holes,
   score,
@@ -73,7 +72,6 @@ const game = new Session({
   },
   experiments: { LINK_PAYMENT: 'Draw +1 per bend on a peg you placed' },
 })
-const R = 249
 const base = sprite('board-pillow', 640)
 const dyes = ['#2B4C6F', '#A83832', '#C9962E', '#36726D', '#684366', '#7D6E57']
 function render(event?: Event, peek = 0, moving?: State) {
@@ -87,45 +85,41 @@ function render(event?: Event, peek = 0, moving?: State) {
   const active = !event && !peek && !moving && !isTerminal(game.state)
   const catches = forecast?.events.filter((e) => e.type === 'catch').map((e) => e.string) ?? []
   const wheel = `<g transform="rotate(${rotation * 30})">${sprite('ring-wheel', 640)}</g>`
+  const paths = cordPaths(s)
   const strings = s.strings
     .map((c, i) => {
       if (!c.intact) return ''
       const hot = !full && catches.includes(i)
       const drawing = stage?.actions.some((a) => a.type === 'draw')
       const chosen = stage && !event && (drawing || gateString(s) === c)
-      const ratio = tension(s, c)
-      const width = (hot || chosen ? 7.6 : 5.8) + ratio * 3.8
-      const path = pathOf(s, i)
-      const pitch = Math.max(4, (length(s, c) * R) / 75)
-      const ply = `stroke-dasharray="${pitch * 0.32} ${pitch * 0.68}" stroke-opacity=".45"`
-      const stroke = (color: string, w: number, style = '') =>
-        `<polyline points="${path}" stroke="${color}" stroke-width="${w}" ${style}/>`
-      // Keep each dye visible through the sheen, including during Draw.
+      const width = hot || chosen ? 7.6 : 5.8
+      // One continuous path keeps the shadow, dye, ply and sheen aligned.
+      const ref = `href="#cord${i}"`
       return (
-        `<g class="${ratio > 0.8 ? 'warning' : ''}" fill="none" stroke-linejoin="round">` +
-        stroke(
-          '#28190d',
-          width + 3,
-          'opacity=".65" transform="translate(0 2)" filter="url(#soft)" style="mix-blend-mode:multiply"',
-        ) +
-        stroke(dyes[i]!, width) +
-        stroke('#ffe6af', width * 0.65, ply) +
-        stroke(
-          '#fff5dc',
-          width * (0.46 - 0.18 * ratio),
-          `opacity="${0.24 + ratio * 0.76}" transform="translate(0 -1)"`,
-        ) +
-        '</g>'
+        `<g fill="none" style="--base:${width}px">` +
+        `<defs><path id="cord${i}" d="${paths[i]!.d}" pathLength="75"/></defs>` +
+        `<g class="yarn" style="${yarnStyle(s, i)}">` +
+        `<use ${ref} class="shadow" stroke="#28190d" transform="translate(0 2)" filter="url(#soft)"/>` +
+        `<use ${ref} stroke="${dyes[i]}"/>` +
+        `<use ${ref} class="ply" stroke="#ffe6af" stroke-dasharray=".32 .68" stroke-opacity=".45"/>` +
+        `<use ${ref} class="sheen" stroke="#fff5dc" transform="translate(0 -1)"/>` +
+        '</g></g>'
       )
     })
     .join('')
   const stray = !event && !isTerminal(s) ? strayPeg(s) : undefined
+  let underlays = ''
   const sockets = holes
     .map((p, i) => {
       const enabled = active && stage?.actions.some((a) => 'hole' in a && a.hole === i)
       const peg = s.pegs[i]
       const pin = !peg && enabled && pinTarget(s, i)
       const used = peg && s.strings.some((c) => c.intact && c.bends.some((b) => b.hole === i))
+      // Keep the removal target behind the yarn so the wrap stays visible.
+      if (peg && (enabled || used)) {
+        const ring = enabled ? sprite('hole-target', 49) : sprite('ring-selected', 34)
+        underlays += group(scale(p, R), ring)
+      }
       // A non-player peg added to a vacant hole is a periodic snag pin.
       const knot =
         (event?.type === 'knot' && event.hole === i) ||
@@ -140,11 +134,7 @@ function render(event?: Event, peek = 0, moving?: State) {
         scale(p, R),
         enabled ? 'hole-' + i : '',
         (peg ? 'Remove peg ' : pin ? 'Press peg into string at ' : 'Place peg ') + (i + 1),
-        (enabled
-          ? sprite(pin ? 'hole-pin-target' : 'hole-target', 49)
-          : used
-            ? sprite('ring-selected', 42)
-            : '') +
+        (enabled && !peg ? sprite(pin ? 'hole-pin-target' : 'hole-target', 49) : '') +
           (peg ? sprite(wood, 37) : '') +
           (stray?.hole === i && !peg ? sprite('marker-stray-hole', 58) : '') +
           (event?.hole === i && event.type === 'pop' ? sprite('fray', 54) : ''),
@@ -211,7 +201,9 @@ function render(event?: Event, peek = 0, moving?: State) {
         base +
         '<g id="wheel">' +
         wheel +
-        '</g><g id="strings">' +
+        '</g>' +
+        underlays +
+        '<g id="strings">' +
         strings +
         '</g>' +
         sockets +
@@ -219,7 +211,7 @@ function render(event?: Event, peek = 0, moving?: State) {
         ring +
         '</g>' +
         '<g id="badges">' +
-        badges(s) +
+        badges(s, paths) +
         '</g>' +
         `<g class="gate"><path d="M-42 -288Q0 -322 42 -288" stroke="#592918" stroke-width="11" stroke-linecap="round" fill="none"/><path d="M-42 -288Q0 -322 42 -288" stroke="#e2a84e" stroke-width="5" stroke-linecap="round" fill="none"/><path d="M-14 -307H14L0 -286Z" stroke="#fff0c9" stroke-linejoin="round" stroke-width="3" fill="#a83423"/></g>` +
         snap,
@@ -331,77 +323,85 @@ function eventTitle(e: Event) {
 function stringLengths(s: State) {
   return s.strings.map((c) => (c.intact ? length(s, c).toFixed(2) : '×')).join(' · ')
 }
-function badges(s: State) {
-  return s.strings
-    .map((c) => (c.intact && tension(s, c) >= C.TIGHT_AT - C.EPS ? doubleBadge(s, c) : ''))
+function yarnStyle(s: State, i: number) {
+  const ratio = tension(s, s.strings[i]!)
+  return `--tension:${ratio};--pulse:${ratio > 0.8 ? 'taut' : 'none'}`
+}
+function badges(s: State, paths: ReturnType<typeof cordPaths>) {
+  return paths
+    .map((path, i) =>
+      path && tension(s, s.strings[i]!) >= C.TIGHT_AT - C.EPS
+        ? group(path.badge, sprite('badge-x2', 54, 0, 0, 34))
+        : '',
+    )
     .join('')
 }
-// A ×2 tag at the middle of a tight string's longest segment.
-function doubleBadge(s: State, c: State['strings'][number]) {
-  const pts = points(s, c).map((p) => scale(p, R))
-  let best = 0,
-    at = { x: 0, y: 0 }
-  for (let j = 1; j < pts.length; j++) {
-    const a = pts[j - 1]!,
-      b = pts[j]!
-    const d = Math.hypot(b.x - a.x, b.y - a.y)
-    if (d > best) {
-      best = d
-      at = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
-    }
-  }
-  return group(at, sprite('badge-x2', 54, 0, 0, 34))
-}
-function pathOf(s: State, i: number) {
-  return points(s, s.strings[i]!)
-    .map((p) => xy(scale(p, R)))
-    .join(' ')
-}
-// Endpoints follow the rim while intermediate vertices stay on the pegs.
 // Both direct manipulation and tap playback use the same positioning.
 function wheelMotion(baseRotation: number) {
   const dial = document.querySelector('#dial')!
   const wheel = document.querySelector('#wheel')!
   const faces = dial.querySelectorAll('.face')
-  const lines = document.querySelectorAll('#strings polyline')
+  const lines = document.querySelectorAll('#strings path')
+  const yarn = document.querySelectorAll('#strings .yarn')
   const tags = document.querySelector('#badges')!
   const lengths = document.querySelector('.lengths')
-  return (s: State) => {
+  return (s: State, pluck?: number, wave = 0) => {
     if (!dial.isConnected) return false
     const degrees = (s.rotation - baseRotation) * 30
     dial.setAttribute('transform', `rotate(${degrees})`)
     wheel.setAttribute('transform', `rotate(${degrees})`)
     faces.forEach((face) => face.setAttribute('transform', `rotate(${-degrees})`))
     let j = 0
-    s.strings.forEach((c, i) => {
-      if (!c.intact) return
-      const path = pathOf(s, i)
-      for (let layer = 0; layer < 4; layer++) lines[j++]!.setAttribute('points', path)
+    const paths = cordPaths(s, pluck, wave)
+    paths.forEach((path, i) => {
+      if (!path) return
+      lines[j]!.setAttribute('d', path.d)
+      yarn[j++]!.setAttribute('style', yarnStyle(s, i))
     })
-    tags.innerHTML = badges(s)
+    tags.innerHTML = badges(s, paths)
     if (lengths) lengths.textContent = stringLengths(s)
     return true
   }
 }
-function sweep(previous: State, next: State, duration: number) {
-  const move = wheelMotion(next.rotation)
+
+function animate(ms: number, update: (fraction: number) => boolean) {
+  const duration = ms * (game.prefs.speed + 1)
   const start = performance.now()
   function frame(now: number) {
-    const f = Math.min(1, (now - start) / duration)
-    const rotation = previous.rotation + (next.rotation - previous.rotation) * f
-    if (move({ ...(f === 1 ? next : previous), rotation }) && f < 1) requestAnimationFrame(frame)
+    const f = Math.min(1, Math.max(0, (now - start) / duration))
+    if (update(f) && f < 1) requestAnimationFrame(frame)
   }
   frame(start)
 }
+
+function sweep(previous: State, next: State, ms: number) {
+  const move = wheelMotion(next.rotation)
+  animate(ms, (f) => {
+    const rotation = previous.rotation + (next.rotation - previous.rotation) * f
+    return move({ ...(f === 1 ? next : previous), rotation })
+  })
+}
+
+function pluck(s: State, string: number, ms: number) {
+  const move = wheelMotion(s.rotation)
+  const tight = tension(s, s.strings[string]!)
+  animate(ms, (f) => {
+    const wave = Math.sin(f * Math.PI * (5 + 3 * tight)) * (1 - f) ** 3
+    return move(s, string, wave)
+  })
+}
+
 async function playback(events: Event[]) {
   let previous = events[0]?.type === 'turn' ? game.state : stage!.state
   await game.play(events, (e) => {
+    const rotating = e.state.rotation > previous.rotation
+    const released = !rotating && e.type === 'release' && !e.state.pegs[e.hole!]
     const ms =
       (
         {
           wind: 146,
           catch: 95,
-          release: 90,
+          release: released ? 280 : 90,
           snap: 440,
           pop: 270,
           knot: 360,
@@ -413,8 +413,8 @@ async function playback(events: Event[]) {
       )[e.type] ?? 0
     if (ms) {
       render(e)
-      if (e.state.rotation > previous.rotation)
-        sweep(previous, e.state, ms * (game.prefs.speed + 1))
+      if (rotating) sweep(previous, e.state, ms)
+      else if (e.string != null && (released || e.type === 'peg')) pluck(e.state, e.string, ms)
     }
     previous = e.state
     return ms
@@ -506,7 +506,7 @@ document.addEventListener('pointerdown', (e) => {
 })
 document.addEventListener('pointermove', (e) => {
   const g = gesture
-  if (!g || g.id !== e.pointerId) return
+  if (!g || g.id !== e.pointerId || !e.buttons || game.playing) return
   const angle = Math.atan2(e.clientY - g.y, e.clientX - g.x)
   const delta = Math.atan2(Math.sin(angle - g.last), Math.cos(angle - g.last))
   g.last = angle
@@ -524,15 +524,34 @@ document.addEventListener('pointermove', (e) => {
       if (gesture === g) g.drag!(g.offset)
     })
 })
+
+async function settle(g: Gesture) {
+  if (gesture !== g) return
+  const n = Math.round(g.offset)
+  const distance = g.offset - n
+  if (Math.abs(distance) > 0.01) {
+    // Follow the same reversible sweep through any last catch or snap.
+    await game.play([g], () => {
+      const ms = 70 + 160 * Math.abs(distance)
+      animate(ms, (f) => {
+        if (gesture !== g || !game.playing) return false
+        g.drag!(n + distance * (1 - f) ** 3)
+        return true
+      })
+      return ms
+    })
+  }
+  gesture = undefined
+  if (n) void turn(n, true)
+  else render()
+}
+
 document.addEventListener('pointerup', (e) => {
   const g = gesture
-  if (!g || g.id !== e.pointerId) return
-  gesture = undefined
-  if (g.drag) {
-    const n = Math.round(g.offset)
-    if (n) void turn(n, true)
-    else render()
-  }
+  if (!g || g.id !== e.pointerId || game.playing) return
+  if (!g.drag) gesture = undefined
+  // Let the drag's own click finish before enabling tap-to-skip playback.
+  else requestAnimationFrame(() => settle(g))
 })
 document.addEventListener('pointercancel', (e) => {
   if (gesture?.id === e.pointerId) {

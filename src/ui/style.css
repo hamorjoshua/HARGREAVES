@@ -993,15 +993,26 @@ dialog::backdrop {
 .store {
   justify-content: space-around;
 }
-#strings .warning {
-  animation: pluck 0.15s linear infinite alternate;
+#strings .yarn {
+  --width: calc(var(--base) + 3.8px * var(--tension));
+  stroke-width: var(--width);
 }
-@keyframes pluck {
-  from {
-    transform: translateX(-0.85px);
-  }
+#strings .shadow {
+  stroke-width: calc(var(--width) + 3px);
+  opacity: 0.65;
+  mix-blend-mode: multiply;
+}
+#strings .ply {
+  stroke-width: calc(var(--width) * 0.65);
+}
+#strings .sheen {
+  stroke-width: calc(var(--width) * (0.46 - 0.18 * var(--tension)));
+  opacity: calc(0.24 + 0.76 * var(--tension));
+  animation: var(--pulse) 0.32s ease-in-out infinite alternate;
+}
+@keyframes taut {
   to {
-    transform: translateX(0.85px);
+    opacity: 0.45;
   }
 }
 @media (max-width: 530px) {
