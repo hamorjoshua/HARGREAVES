@@ -1,0 +1,178 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  C,
+  initial,
+  points,
+  position,
+  length,
+  tension,
+  drawValue,
+  type Event,
+  type Cord,
+} from '../src/engine/index.ts'
+import { clear, windNotch, removePeg } from '../src/engine/geometry.ts'
+
+function diametric(pegs: number[]) {
+  const c: Cord = { a: 0, b: 6, rest: 2, snap: 2 * (1 + C.SNAP_MARGIN), bends: [], intact: true }
+  const s = initial(1)
+  s.strings = [c]
+  s.pegs = s.pegs.map((_, i) => pegs.includes(i))
+  return { s, c }
+}
+
+test('the right side of a vertical diameter catches h0 exactly at 30°', () => {
+  const { s, c } = diametric([0])
+  assert.deepEqual(position(0), { x: 0, y: 1 })
+  windNotch(s)
+  assert.deepEqual(c.bends, [{ hole: 0, side: 1 }])
+  assert.equal(points(s, c).length, 3)
+  assert.ok(Math.abs(length(s, c) - 2) < C.EPS)
+  windNotch(s)
+  const expected =
+    Math.sqrt(1 + C.R_IN ** 2 - Math.sqrt(3) * C.R_IN) +
+    Math.sqrt(1 + C.R_IN ** 2 + Math.sqrt(3) * C.R_IN)
+  assert.ok(Math.abs(length(s, c) - expected) < C.EPS)
+  assert.ok(Math.abs(tension(s, c) - (expected - 2) / (2 * C.SNAP_MARGIN)) < C.EPS)
+})
+
+test('the same bend releases when the opposite endpoint reaches 30°', () => {
+  const { s, c } = diametric([0])
+  s.rotation = 6
+  c.bends = [{ hole: 0, side: 1 }]
+  const events: Event[] = []
+  windNotch(s, events)
+  assert.deepEqual(c.bends, [])
+  assert.deepEqual(
+    events.map((e) => e.type),
+    ['release', 'wind'],
+  )
+  assert.equal(events[0]!.hole, 0)
+})
+
+test('simultaneous opposite contacts in the last substep form an S, ordered from a to b', () => {
+  const { s, c } = diametric([0, 3])
+  windNotch(s)
+  assert.deepEqual(c.bends, [
+    { hole: 0, side: 1 },
+    { hole: 3, side: -1 },
+  ])
+  windNotch(s)
+  assert.deepEqual(c.bends, [
+    { hole: 0, side: 1 },
+    { hole: 3, side: -1 },
+  ])
+})
+
+test('a full lap around one peg has exactly one catch and one release', () => {
+  const { s, c } = diametric([2])
+  const events: Event[] = []
+  for (let i = 0; i < C.POSITIONS; i++) windNotch(s, events)
+  assert.deepEqual(
+    events.filter((e) => e.type !== 'wind').map((e) => [e.type, e.hole, e.state.rotation]),
+    [
+      ['catch', 2, 5],
+      ['release', 2, 11],
+    ],
+  )
+  assert.deepEqual(c.bends, [])
+  assert.equal(s.rotation, C.POSITIONS)
+  assert.equal(length(s, c), 2)
+})
+
+test('pegs outside a rotating chord’s swept area are untouched', () => {
+  const { s, c } = diametric([0, 1, 2, 3, 4, 5])
+  c.b = 4 // offset cos(60°) = 0.5, greater than the entire inner radius
+  for (let i = 0; i < C.POSITIONS; i++) {
+    windNotch(s)
+    assert.deepEqual(c.bends, [])
+  }
+})
+
+test('releasing a deep bend catches a shallower peg inside its triangle', () => {
+  const { s, c } = diametric([2, 8])
+  // h8 (120°) on the right, h2 (150°) at half radius between h8 and q6.
+  c.bends = [{ hole: 8, side: -1 }]
+  const events: Event[] = []
+  removePeg(s, 8, events)
+  assert.deepEqual(c.bends, [{ hole: 2, side: -1 }])
+  assert.deepEqual(
+    events.map((e) => e.type),
+    ['release', 'catch'],
+  )
+  assert.ok(!s.pegs[8] && s.pegs[2])
+})
+
+test('clearance includes wrapped segments, ignoring broken strings', () => {
+  const { s, c } = diametric([])
+  assert.equal(clear(s, 6), false)
+  assert.equal(clear(s, 0), true)
+  c.intact = false
+  assert.equal(clear(s, 6), true)
+})
+
+test('an obtuse turn earns the deep bonus', () => {
+  const { s, c } = diametric([9])
+  c.b = 4
+  c.bends = [{ hole: 9, side: 1 }]
+  // q0 -> h9 goes down, h9 -> q4 goes right and up.
+  assert.equal(drawValue(s), C.DRAW_BASE + C.DEEP_BONUS)
+})
+
+test('two catches 0.073° apart in one substep are resolved in sweep order', () => {
+  // The ray h0→h6 meets the unit circle at -7.38962°. Its endpoint
+  // q11 therefore reaches h6 after 22.61038°. The ray h7→h8 has
+  // x = .7 sin(60°), so q4 reaches it after 60° - asin(.7 sin(60°))
+  // = 22.68348°. Both events are inside the same 22°–23° interval.
+  const { s, c } = diametric([0, 6, 7, 8])
+  c.a = 11
+  c.b = 4
+  c.bends = [
+    { hole: 0, side: 1 },
+    { hole: 7, side: -1 },
+  ]
+  const events: Event[] = []
+  windNotch(s, events)
+  const caught = events.filter((e) => e.type === 'catch')
+  assert.deepEqual(
+    caught.map((e) => e.hole),
+    [6, 8],
+  )
+  assert.ok(caught[0]!.state.rotation < caught[1]!.state.rotation)
+  assert.deepEqual(c.bends, [
+    { hole: 6, side: 1 },
+    { hole: 0, side: 1 },
+    { hole: 7, side: -1 },
+    { hole: 8, side: -1 },
+  ])
+})
+
+test('Pull catches a peg exactly on the new straight segment', () => {
+  const { s, c } = diametric([6, 8])
+  c.bends = [{ hole: 8, side: -1 }]
+  removePeg(s, 8)
+  assert.deepEqual(c.bends, [{ hole: 6, side: -1 }])
+})
+
+test('Pull collapses consecutive visits to the same peg into one support', () => {
+  const { s, c } = diametric([0, 7])
+  c.bends = [
+    { hole: 0, side: 1 },
+    { hole: 7, side: 1 },
+    { hole: 0, side: -1 },
+  ]
+  removePeg(s, 7)
+  assert.deepEqual(c.bends, [{ hole: 0, side: -1 }])
+})
+
+test('link payment applies only to player-placed bends when enabled', () => {
+  const { s, c } = diametric([0])
+  c.bends = [{ hole: 0, side: -1 }]
+  const base = drawValue(s)
+  s.flags.LINK_PAYMENT = true
+  assert.equal(drawValue(s), base)
+  s.playerPegs[0] = true
+  assert.equal(drawValue(s), base + 1)
+  removePeg(s, 0)
+  assert.equal(s.playerPegs[0], false)
+})

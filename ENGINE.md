@@ -1,0 +1,50 @@
+# Chords engine
+
+The public API lives in `src/engine/index.ts`. Import it directly in Node 22.18+ or Vite. The engine reads no browser or clock state. Seeded states, actions, and event lists are JSON data.
+
+```ts
+import { initial, wind, simulateAction } from './src/engine/index.ts'
+
+const before = initial(20)
+const preview = wind(before, 2)
+const draw = preview.actions.find(a => a.type === 'draw')!
+const { state, events } = simulateAction(before, draw)
+```
+
+A turn consists of a clockwise notch count (1–11) and a gate action. Peg and Pull also need a zero-based hole. Decline is always available. `legalActions` lists complete turns. `wind` returns the intermediate board, event frames and available gate actions. Pass the chosen complete action to `simulateAction` with the **original** board. Neither operation mutates its input. Only completed positions and the end of a notch have a gate aligned to a ring position. Catch and release frames can have fractional rotations.
+
+The first active turn is 1. End checks run after the action and any knot, even when several strings snap in one notch. `isTerminal` identifies a finished position. During play, `score` shows the projected score including the current intact-string bonus.
+
+## Geometry and rule decisions
+
+Coordinates use an upward y-axis, a unit radius, and clockwise angles from the top. Each substep tests signed distance against both moving end segments or the unbent rotating chord. A sign change with projection inside the segment gives contact. The test also includes a hit on the endpoint of the sweep. Subdivision separates multiple events, including two contacts less than one tenth of a degree apart. Exact ties on a diameter are ordered along the string. A new bend touching at the end of a step keeps its incoming contact side. An old bend that straightens releases. A pulled segment contracts along the convex boundary of the pegs it sweeps.
+
+The seeded matching is redrawn if fewer than three legal starting holes exist. This handles the all-diameters case. Post-setup randomness uses the repeating shuffled knot order.
+
+The snap margin was raised from the provisional 25% to 50% after trial games frequently ended in the first few turns. Other base values follow the sketch. Geometry still uses point pegs, strings may cross, and Draw may repeat.
+
+## Calibration and verification
+
+Run `npm run balance` to evaluate seeds 1–128 and the 24 offered boards. An optional integer argument changes the population size. The bot scores each legal complete turn after resolving its snaps and knot. Its evaluation favors intact strings, low tension and fewer pegs.
+
+| Target | Points | Bot wins on seeds 1–128 | Bot wins on offered boards |
+| --- | ---: | ---: | ---: |
+| Lesson | 11 | 77.3% | 79.2% |
+| Standard | 13 | 46.1% | 37.5% |
+| Distinction | 16 | 8.6% | 12.5% |
+
+Human difficulty remains to be tested. The solver uses a separate beam search with a width of six, considering the three free turns and the first paid turn. Run `node scripts/solve.ts 20` to see a winning replay. Search is bounded and does not establish optimality. The test suite regenerates every offered solution and replays it through the public API. All 24 reach Standard over 24 turns.
+
+`npm test` passes 22 tests, including hand-derived contact, release, simultaneous catches, ordered catches, a full revolution, Pull, and snap fixtures. `npm run check` passes strict TypeScript checking.
+
+## Experiments
+
+Link payment is implemented and defaults off. A player-placed peg pays one additional point per Draw bend until removed. Preview visibility belongs to the interface and does not change winding.
+
+Other switches remain open pending rules for their effects.
+
+- No crossing needs a definition of crossing length and release.
+- Majority needs kind assignment, ties and scoring ownership.
+- Enclosure needs a definition of a closed region and points per hole.
+- Restring needs a timing rule and an action cost or explicit free activation.
+- Counter-turn has no specified counter cost.

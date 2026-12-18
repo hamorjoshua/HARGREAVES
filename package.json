@@ -1,0 +1,22 @@
+{
+  "name": "hargreaves",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "dev": "vite",
+    "check": "tsc --noEmit",
+    "test": "node --test",
+    "build": "npm run check && vite build",
+    "preview": "vite preview",
+    "balance": "node scripts/balance.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.18.0",
+    "typescript": "~5.9.3",
+    "vite": "^7.3.0"
+  }
+}

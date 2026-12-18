@@ -1,0 +1,91 @@
+* {
+  box-sizing: border-box;
+  overscroll-behavior: none;
+}
+html,
+body {
+  margin: 0;
+  background: var(--bar);
+}
+:root {
+  --t: env(safe-area-inset-top, 0px);
+  --r: env(safe-area-inset-right, 0px);
+  --b: env(safe-area-inset-bottom, 0px);
+  --l: env(safe-area-inset-left, 0px);
+}
+#app {
+  min-height: 100dvh;
+  background: var(--paper);
+  padding: var(--t) var(--r) var(--b) var(--l);
+}
+header {
+  background: var(--bar);
+}
+dialog {
+  max-width: calc(100% - var(--r) - var(--l) - 28px);
+  max-height: calc(100% - var(--t) - var(--b) - 32px);
+  inset: var(--t) var(--r) var(--b) var(--l);
+  overflow: auto;
+}
+dialog::backdrop {
+  inset: var(--t) var(--r) var(--b) var(--l);
+  background: rgb(13 33 37 / 0.38);
+}
+body:has(dialog[open]) {
+  overflow: hidden;
+}
+button,
+select,
+a,
+[role='button'] {
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  cursor: pointer;
+}
+button,
+select,
+a {
+  min-width: 44px;
+  min-height: 44px;
+}
+#game-update:not([hidden]) {
+  position: fixed;
+  z-index: 50;
+  top: var(--t);
+  left: var(--l);
+  right: var(--r);
+  background: var(--bar);
+  padding: 12px;
+  display: flex;
+  justify-content: space-evenly;
+  align-items: center;
+  border-bottom: 1px solid;
+}
+@media (display-mode: standalone) {
+  html,
+  body {
+    height: max(100dvh, var(--screen-h, 0px));
+    overflow: hidden;
+  }
+  #app {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+  }
+  #app main {
+    min-height: 0;
+    overflow: auto;
+    flex: 1;
+    align-content: safe center;
+  }
+  #app > header {
+    flex: none;
+  }
+  @media (orientation: portrait) {
+    header {
+      padding-top: 28px;
+    }
+  }
+}
