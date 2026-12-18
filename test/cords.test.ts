@@ -29,6 +29,7 @@ test('simultaneous collinear catches wrap opposite sides, even at zero turn angl
   for (const [i, hole] of [0, 3].entries()) {
     const center = scale(holes[hole]!, R)
     const { x, y, radius } = arcs[i]!
+    assert.equal(radius, 11, 'the yarn hugs the wooden stem inside the overhanging cap')
     assert.ok(Math.abs(Math.hypot(x - center.x, y - center.y) - radius) < 1e-6)
     assert.equal(x < center.x, i === 0)
   }
