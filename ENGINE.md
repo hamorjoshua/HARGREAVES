@@ -13,7 +13,7 @@ const { state, events } = simulateAction(before, draw)
 
 A turn consists of a clockwise notch count (1–11) and a gate action. Peg and Pull also need a zero-based hole. Decline is always available. `legalActions` lists complete turns. `wind` returns the intermediate board, event frames and available gate actions. Pass the chosen complete action to `simulateAction` with the **original** board. Neither operation mutates its input. Only completed positions and the end of a notch have a gate aligned to a ring position. Catch and release frames can have fractional rotations.
 
-The first active turn is 1. End checks run after the action and any knot, even when several strings snap in one notch. `isTerminal` identifies a finished position. During play, `score` shows the projected score including the current intact-string bonus.
+The first active turn is 1. End checks run after the action and any knot, even when several strings snap in one notch. `isTerminal` identifies a finished position. During play, `score` shows Draw points minus effort and snap costs so far.
 
 ## Geometry and rule decisions
 
@@ -21,21 +21,27 @@ Coordinates use an upward y-axis, a unit radius, and clockwise angles from the t
 
 The seeded matching is redrawn if fewer than three legal starting holes exist. This handles the all-diameters case. Post-setup randomness uses the repeating shuffled knot order.
 
-The snap margin was raised from the provisional 25% to 50% after trial games frequently ended in the first few turns. Other base values follow the sketch. Geometry still uses point pegs, strings may cross, and Draw may repeat.
+## Scoring
+
+Draw scores every intact string on the board, not only the string at the gate. Each bend pays `DRAW_BASE`, plus `DEEP_BONUS` when it turns 90° or more, and a string at or above `TIGHT_AT` tension pays `TIGHT_MULTIPLIER` times its bends. Each snap costs `SNAP_COST` points. There is no intact-string bonus. An early end at three snaps keeps the score so far.
+
+This replaces the first version, where Draw scored only the gate's own string and each intact string was worth 2 points at the end. Under those rules only three of the six strings could ever be drawn, since Draw sits on three positions, and the intact bonus made up most of every score. The calibration bot scored a median of about 12, of which about 10 came from strings left intact, and spent 9 of its 24 turns pulling pegs. Winding, the game's core, was not worth doing.
+
+The snap margin is 75% and a knot arrives every fourth turn. Both were raised so that strings survive long enough to be wound and drawn: at a 50% margin with a knot every third turn, the bot averaged nearly three snaps a game under the new scoring. Geometry still uses point pegs, strings may cross, and Draw may repeat.
 
 ## Calibration and verification
 
-Run `npm run balance` to evaluate seeds 1–128 and the 24 offered boards. An optional integer argument changes the population size. The bot scores each legal complete turn after resolving its snaps and knot. Its evaluation favors intact strings, low tension and fewer pegs.
+Run `npm run balance` to evaluate seeds 1–128 and the 24 offered boards. An optional integer argument changes the population size. The bot scores each legal complete turn after resolving its snaps and knot. Every turn must wind at least one notch, so its evaluation looks one forced turn ahead and penalizes snaps that even the gentlest next turn cannot avoid. It also penalizes tension and snaps taken.
 
 | Target | Points | Bot wins on seeds 1–128 | Bot wins on offered boards |
 | --- | ---: | ---: | ---: |
-| Lesson | 11 | 77.3% | 79.2% |
-| Standard | 13 | 46.1% | 37.5% |
-| Distinction | 16 | 8.6% | 12.5% |
+| Lesson | 34 | 80.5% | 95.8% |
+| Standard | 64 | 41.4% | 54.2% |
+| Distinction | 104 | 10.9% | 29.2% |
 
 Human difficulty remains to be tested. The solver uses a separate beam search with a width of six, considering the three free turns and the first paid turn. Run `node scripts/solve.ts 20` to see a winning replay. Search is bounded and does not establish optimality. The test suite regenerates every offered solution and replays it through the public API. All 24 reach Standard over 24 turns.
 
-`npm test` passes 22 tests, including hand-derived contact, release, simultaneous catches, ordered catches, a full revolution, Pull, and snap fixtures. `npm run check` passes strict TypeScript checking.
+`npm test` passes 24 tests, including hand-derived contact, release, simultaneous catches, ordered catches, a full revolution, Pull, and snap fixtures. `npm run check` passes strict TypeScript checking.
 
 ## Experiments
 

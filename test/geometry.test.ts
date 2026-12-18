@@ -8,6 +8,7 @@ import {
   length,
   tension,
   drawValue,
+  stringValue,
   type Event,
   type Cord,
 } from '../src/engine/index.ts'
@@ -115,8 +116,34 @@ test('an obtuse turn earns the deep bonus', () => {
   const { s, c } = diametric([9])
   c.b = 4
   c.bends = [{ hole: 9, side: 1 }]
-  // q0 -> h9 goes down, h9 -> q4 goes right and up.
-  assert.equal(drawValue(s), C.DRAW_BASE + C.DEEP_BONUS)
+  // q0 -> h9 goes down, h9 -> q4 goes right and up. Slack keeps it below TIGHT_AT.
+  c.snap = 100
+  assert.ok(tension(s, c) < C.TIGHT_AT)
+  assert.equal(stringValue(s, c), C.DRAW_BASE + C.DEEP_BONUS)
+})
+
+test('a tight string pays its bends multiplied', () => {
+  const { s, c } = diametric([9])
+  c.b = 4
+  c.bends = [{ hole: 9, side: 1 }]
+  c.rest = length(s, c) - 0.5
+  c.snap = length(s, c) + 0.5
+  assert.ok(Math.abs(tension(s, c) - 0.5) < C.EPS)
+  assert.equal(stringValue(s, c), C.TIGHT_MULTIPLIER * (C.DRAW_BASE + C.DEEP_BONUS))
+  c.rest = length(s, c) - 0.4
+  assert.equal(stringValue(s, c), C.DRAW_BASE + C.DEEP_BONUS)
+})
+
+test('Draw scores every intact string, and a snapped string scores nothing', () => {
+  const { s, c } = diametric([9])
+  c.b = 4
+  c.bends = [{ hole: 9, side: 1 }]
+  c.snap = 100
+  const twin: Cord = { ...c, a: 6, b: 10, bends: [{ hole: 9, side: 1 }] }
+  s.strings.push(twin)
+  assert.equal(drawValue(s), stringValue(s, c) + stringValue(s, twin))
+  twin.intact = false
+  assert.equal(drawValue(s), stringValue(s, c))
 })
 
 test('two catches 0.073° apart in one substep are resolved in sweep order', () => {
@@ -168,6 +195,7 @@ test('Pull collapses consecutive visits to the same peg into one support', () =>
 test('link payment applies only to player-placed bends when enabled', () => {
   const { s, c } = diametric([0])
   c.bends = [{ hole: 0, side: -1 }]
+  c.snap = 100
   const base = drawValue(s)
   s.flags.LINK_PAYMENT = true
   assert.equal(drawValue(s), base)

@@ -44,12 +44,12 @@ const words = ['Peg', 'Pull', 'Draw', 'Slack']
 const guide = [
   'Place a peg in a highlighted hole clear of all strings.',
   'Remove a peg. Strings spring toward a straight line and can catch other pegs along the way.',
-  'Score 1 per bend on the string at the gate and 1 extra for every bend of at least 90°.',
+  'Score every intact string: 1 per bend, 1 extra for every bend of at least 90°, doubled on a tight string.',
   'Loosen the string at the gate. Each of four uses increases its rest and snap lengths by 0.2.',
 ]
 const instructions = `<p><b>Wind strings onto pegs, then Draw to score.</b> Drag the ring clockwise or tap a symbol to bring it to the top gate. The first three notches of each turn are free. Each extra notch costs 1 point.</p>
-<p>Strings wind around pegs and get thicker under tension. A string that stretches too far snaps and pops its sharpest peg. Crossing strings are safe. A new peg appears every third turn if there’s room.</p>
-<p>Play 24 turns or until three strings snap. Your score includes 2 points for each intact string, minus effort spent. A snapped string loses Draw and Slack.</p>`
+<p>Strings wind around pegs and get thicker under tension. Draw scores the bends on every intact string, and a string past half its tension pays double. A string that stretches too far snaps and pops its sharpest peg. Crossing strings are safe. A new peg appears every fourth turn if there’s room.</p>
+<p>Play 24 turns or until three strings snap. Each snap costs 8 points. A snapped string stops scoring and can no longer take Slack.</p>`
 let stage: ReturnType<typeof wind> | undefined
 let selected = 0,
   drag = 0
@@ -94,7 +94,8 @@ function render(event?: Event, peek = 0) {
     .map((c, i) => {
       if (!c.intact) return ''
       const hot = !full && catches.includes(i)
-      const chosen = stage && !event && gateString(s) === c
+      const drawing = stage?.actions.some((a) => a.type === 'draw') && gate(s) % 4 === 2
+      const chosen = stage && !event && (drawing || gateString(s) === c)
       const ratio = tension(s, c)
       const color =
         ratio > 0.78
@@ -103,7 +104,7 @@ function render(event?: Event, peek = 0) {
             ? '#7347ad'
             : chosen
               ? ink
-              : ratio > 0.35
+              : ratio >= C.TIGHT_AT
                 ? '#4b405c'
                 : '#685f7b'
       const path = pathOf(s, i)
@@ -145,7 +146,7 @@ function render(event?: Event, peek = 0) {
     const top = pos === 0
     const intact = s.strings.find((c) => c.a === i || c.b === i)!.intact
     const angle = pos * 30
-    const faded = !intact && i % 4 >= 2
+    const faded = !intact && i % 4 === 3
     return target(
       radial(angle, R),
       active && !stage && !top ? 'notch-' + n : '',
@@ -233,7 +234,7 @@ function controls(s: State) {
     if (!a)
       return prompt(
         word,
-        !gateString(s).intact && gate(s) % 4 >= 2
+        !gateString(s).intact && gate(s) % 4 === 3
           ? 'This string has snapped.'
           : word === 'Slack'
             ? 'No slack left.'
@@ -244,7 +245,7 @@ function controls(s: State) {
     const value = drawValue(s)
     const text =
       a.type === 'draw'
-        ? 'Score ' + value + ' point' + (value === 1 ? '' : 's') + ' on the highlighted string.'
+        ? 'Score ' + value + ' point' + (value === 1 ? '' : 's') + ' across every intact string.'
         : a.type === 'slack'
           ? 'Loosen the highlighted string.'
           : a.type === 'peg'

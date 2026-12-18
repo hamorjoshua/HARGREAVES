@@ -69,9 +69,10 @@ test('gate, effort, slack and knot order', () => {
   const old = s.strings[a.strings.indexOf(gateString(a))]!
   assert.equal(gateString(a).snap, old.snap + C.SLACK_UNIT)
   assert.equal(gateString(a).rest, old.rest + C.SLACK_UNIT)
-  const { state: b } = simulateAction(a, { type: 'decline', notches: 4 })
+  let b = simulateAction(a, { type: 'decline', notches: 4 }).state
   assert.equal(b.effort, 1)
-  assert.equal(b.pegs.some(Boolean), false)
+  while (b.turn % C.KNOT_EVERY !== 0) b = simulateAction(b, { type: 'decline', notches: 1 }).state
+  b.pegs.fill(false)
   const { state: d, events } = simulateAction(b, { type: 'decline', notches: 1 })
   assert.equal(d.pegs.filter(Boolean).length, 1)
   assert.equal(d.pegs[events.at(-1)!.hole!], true)
@@ -124,7 +125,7 @@ test('the last turn includes gate action, knot and final scoring', () => {
     events.slice(-3).map((e) => e.type),
     ['peg', 'knot', 'end'],
   )
-  assert.equal(score(state), 7 - 2 + C.INTACT_BONUS * C.STRINGS)
+  assert.equal(score(state), 7 - 2 - C.SNAP_COST * state.snaps)
   assert.throws(() => simulateAction(state, { type: 'decline', notches: 1 }), RangeError)
 })
 
@@ -172,7 +173,7 @@ test('a snapped cord pops the lowest-index peg in a symmetric tie and relieves s
 
 test('no knot is added if all holes are occupied or lie against strings', () => {
   const s = initial(1)
-  s.turn = 3
+  s.turn = C.KNOT_EVERY
   s.pegs.fill(false)
   // Six diameters cover all angles used by the holes.
   s.strings = Array.from({ length: C.STRINGS }, (_, i) => ({
@@ -190,12 +191,17 @@ test('no knot is added if all holes are occupied or lie against strings', () => 
   assert.equal(state.pegs.some(Boolean), false)
 })
 
-test('snapped gate strings and an empty slack pool leave only decline', () => {
+test('an empty slack pool leaves only decline, and Draw needs one intact string anywhere', () => {
   const s = initial(8)
   s.slack = 0
   assert.deepEqual(wind(s, 1).actions, [{ type: 'decline', notches: 1 }])
   const c = s.strings.find((c) => c.a === 10 || c.b === 10)!
   c.intact = false
   s.snaps = 1
+  assert.deepEqual(
+    wind(s, 2).actions.map((a) => a.type),
+    ['decline', 'draw'],
+  )
+  for (const other of s.strings) other.intact = false
   assert.deepEqual(wind(s, 2).actions, [{ type: 'decline', notches: 2 }])
 })
