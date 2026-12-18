@@ -1,5 +1,5 @@
 import { Session } from './session.ts'
-import { cordPaths, R } from './cords.ts'
+import { cordPaths, pegMotion, R } from './cords.ts'
 import { cost, winding } from './winding.ts'
 import {
   each,
@@ -73,6 +73,21 @@ const game = new Session({
   experiments: { LINK_PAYMENT: 'Draw +1 per bend on a peg you placed' },
 })
 const base = sprite('board-pillow', 640)
+// The socket lip hides the tip. The shaft sits behind the yarn and the
+// overhanging head sits in front of it, both cut from the same illustration.
+const pegDefs = `
+  ${sprite('peg-bone', 45, 0, -5, 45, 'id="gold-peg"')}
+  <clipPath id="socket-mouth">
+    <rect x="-24" y="-60" width="48" height="60"/>
+    <ellipse rx="7" ry="6"/>
+  </clipPath>
+  <clipPath id="peg-head"><rect x="-24" y="-28" width="48" height="23"/></clipPath>`
+const shaft = `
+  <ellipse cx="4" cy="1" rx="10" ry="6" fill="#301606" opacity=".38" filter="url(#soft)"/>
+  <g clip-path="url(#socket-mouth)"><use class="shaft" href="#gold-peg"/></g>`
+const head = `
+  <ellipse cx="1" cy="-10" rx="10" ry="5" fill="#301606" opacity=".35" filter="url(#soft)"/>
+  <use href="#gold-peg" clip-path="url(#peg-head)"/>`
 const dyes = ['#2B4C6F', '#A83832', '#C9962E', '#36726D', '#684366', '#7D6E57']
 function render(event?: Event, peek = 0, moving?: State) {
   const forecast = peek && game.preview !== 'off' ? wind(game.state, peek) : undefined
@@ -113,12 +128,17 @@ function render(event?: Event, peek = 0, moving?: State) {
     .map((p, i) => {
       const enabled = active && stage?.actions.some((a) => 'hole' in a && a.hole === i)
       const peg = s.pegs[i]
+      const gold = s.playerPegs[i]
       const pin = !peg && enabled && pinTarget(s, i)
       const used = peg && s.strings.some((c) => c.intact && c.bends.some((b) => b.hole === i))
       // Keep the removal target behind the yarn so the wrap stays visible.
-      if (peg && (enabled || used)) {
-        const ring = enabled ? sprite('hole-target', 49) : sprite('ring-selected', 34)
+      const movingPeg = event?.hole === i && ['peg', 'pull', 'pop'].includes(event.type)
+      if (peg && (enabled || used) && !movingPeg) {
+        const ring = enabled ? sprite('hole-target', 49) : sprite('ring-selected', gold ? 28 : 34)
         underlays += group(scale(p, R), ring)
+      }
+      if (gold) {
+        underlays += group(scale(p, R), sprite('socket', 23) + `<g id="shaft-${i}">${shaft}</g>`)
       }
       // A non-player peg added to a vacant hole is a periodic snag pin.
       const knot =
@@ -129,15 +149,19 @@ function render(event?: Event, peek = 0, moving?: State) {
             prev.playerPegs[i] ||
             (prev.nextKnot !== s.nextKnot && s.knots[(s.nextKnot + C.HOLES - 1) % C.HOLES] === i),
         )
-      const wood = s.playerPegs[i] ? 'peg-bone' : knot ? 'peg-knot' : 'peg-wood'
+      const piece = gold
+        ? `<g id="head-${i}">${head}</g>`
+        : sprite(knot ? 'peg-knot' : 'peg-wood', 37)
       return target(
         scale(p, R),
         enabled ? 'hole-' + i : '',
         (peg ? 'Remove peg ' : pin ? 'Press peg into string at ' : 'Place peg ') + (i + 1),
         (enabled && !peg ? sprite(pin ? 'hole-pin-target' : 'hole-target', 49) : '') +
-          (peg ? sprite(wood, 37) : '') +
+          (peg ? piece : '') +
           (stray?.hole === i && !peg ? sprite('marker-stray-hole', 58) : '') +
-          (event?.hole === i && event.type === 'pop' ? sprite('fray', 54) : ''),
+          (event?.hole === i && event.type === 'pop'
+            ? `<g id="fray">${sprite('fray', 54)}</g>`
+            : ''),
       )
     })
     .join('')
@@ -197,7 +221,7 @@ function render(event?: Event, peek = 0, moving?: State) {
     `<div class="store"><span>Draw <b>${totals.drawn}</b></span><span>Effort <b>${totals.effort}</b></span><span class="row">Slack <b>${totals.slack}</b><span class="spools">${each(C.SLACK_USES, (i) => picture(i < totals.slack ? 'spool-slack' : 'spool-empty', 18))}</span></span></div>`
   game.display(
     svg(
-      '<defs><filter id="soft" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="1.5"/></filter></defs>' +
+      `<defs><filter id="soft" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="1.5"/></filter>${pegDefs}</defs>` +
         base +
         '<g id="wheel">' +
         wheel +
@@ -345,14 +369,13 @@ function wheelMotion(baseRotation: number) {
   const yarn = document.querySelectorAll('#strings .yarn')
   const tags = document.querySelector('#badges')!
   const lengths = document.querySelector('.lengths')
-  return (s: State, pluck?: number, wave = 0) => {
+  return (s: State, paths = cordPaths(s)) => {
     if (!dial.isConnected) return false
     const degrees = (s.rotation - baseRotation) * 30
     dial.setAttribute('transform', `rotate(${degrees})`)
     wheel.setAttribute('transform', `rotate(${degrees})`)
     faces.forEach((face) => face.setAttribute('transform', `rotate(${-degrees})`))
     let j = 0
-    const paths = cordPaths(s, pluck, wave)
     paths.forEach((path, i) => {
       if (!path) return
       lines[j]!.setAttribute('d', path.d)
@@ -387,13 +410,71 @@ function pluck(s: State, string: number, ms: number) {
   const tight = tension(s, s.strings[string]!)
   animate(ms, (f) => {
     const wave = Math.sin(f * Math.PI * (5 + 3 * tight)) * (1 - f) ** 3
-    return move(s, string, wave)
+    return move(s, cordPaths(s, string, wave))
   })
 }
 
+function movePeg(previous: State, e: Event, ms: number) {
+  const placing = e.type === 'peg'
+  const held = placing ? e.state : previous
+  const free = placing ? previous : e.state
+  const hole = e.hole!
+  render({ ...e, state: held })
+  const motion = pegMotion(held, free, hole)
+  const offset = placing && e.string != null ? motion.offsets[e.string] : undefined
+  const base = document.getElementById('shaft-' + hole)!
+  const stem = base.querySelector('.shaft')!
+  const cap = document.getElementById('head-' + hole)!
+  const fray = document.getElementById('fray')
+  const move = wheelMotion(held.rotation)
+  animate(ms, (f) => {
+    if (!base.isConnected) return false
+    // Lift clear of the socket before letting the taut spans recoil together.
+    const lift = placing ? Math.max(0, 1 - f / 0.5) : Math.min(1, f / 0.4)
+    const recoil = Math.min(1, Math.max(0, (f - 0.3) / 0.2))
+    const pressure = placing ? 1 - lift ** 2 : (1 - recoil) ** 2
+    const x = (offset?.x ?? 0) * (1 - pressure)
+    const y = (offset?.y ?? 0) * (1 - pressure)
+    base.setAttribute('transform', `translate(${x} ${y})`)
+    stem.setAttribute('transform', `translate(0 ${-18 * lift})`)
+    cap.setAttribute('transform', `translate(${x} ${y - 18 * lift})`)
+    const opacity = String(Math.min(1, (1 - lift) * 4))
+    base.setAttribute('opacity', opacity)
+    cap.setAttribute('opacity', opacity)
+    fray?.setAttribute('opacity', String(lift))
+    const t = Math.max(0, 2 * f - 1)
+    const wave = Math.sin(t * Math.PI * 4) * (1 - t) ** 2
+    return move(pressure === 0 ? free : held, motion.paths(pressure, wave))
+  })
+}
+
+// The engine reports releases one string at a time. Animate a gold peg
+// leaving the board and all of its strands recoiling in the same frame.
+function playbackFrames(start: State, events: Event[]) {
+  const frames = []
+  for (let i = 0; i < events.length; i++) {
+    const previous = events[i - 1]?.state ?? start
+    const event = events[i]!
+    const lifting =
+      (event.type === 'pull' || event.type === 'pop') && previous.playerPegs[event.hole!]
+    while (lifting && events[i + 1]?.state.rotation === event.state.rotation) {
+      const next = events[i + 1]!
+      if (next.type !== 'release' && next.type !== 'catch') break
+      i++
+    }
+    frames.push({ previous, event: { ...event, state: events[i]!.state }, lifting })
+  }
+  return frames
+}
+
 async function playback(events: Event[]) {
-  let previous = events[0]?.type === 'turn' ? game.state : stage!.state
-  await game.play(events, (e) => {
+  const start = events[0]?.type === 'turn' ? game.state : stage!.state
+  await game.play(playbackFrames(start, events), ({ previous, event: e, lifting }) => {
+    if (e.type === 'peg' || lifting) {
+      const ms = e.type === 'pop' ? 270 : 380
+      movePeg(previous, e, ms)
+      return ms
+    }
     const rotating = e.state.rotation > previous.rotation
     const released = !rotating && e.type === 'release' && !e.state.pegs[e.hole!]
     const ms =
@@ -406,7 +487,6 @@ async function playback(events: Event[]) {
           pop: 270,
           knot: 360,
           draw: 300,
-          peg: 225,
           pull: 200,
           slack: 250,
         } as Record<string, number>
@@ -414,9 +494,8 @@ async function playback(events: Event[]) {
     if (ms) {
       render(e)
       if (rotating) sweep(previous, e.state, ms)
-      else if (e.string != null && (released || e.type === 'peg')) pluck(e.state, e.string, ms)
+      else if (e.string != null && released) pluck(e.state, e.string, ms)
     }
-    previous = e.state
     return ms
   })
 }
