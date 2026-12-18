@@ -1,0 +1,75 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { holes, initial, simulateAction, wind, type State } from '../src/engine/index.ts'
+import { windNotch } from '../src/engine/geometry.ts'
+import { cordPaths, R } from '../src/ui/cords.ts'
+import { scale } from '../src/ui/art.ts'
+import { winding } from '../src/ui/winding.ts'
+
+// Read the end of each straight span and the circular arc that follows it.
+function wraps(s: State, string: number) {
+  const path = cordPaths(s)[string]!.d
+  return Array.from(path.matchAll(/L([^A]+)A([^L]+)/g), ([, line, arc]) => {
+    const [x, y] = line!.split(',').map(Number)
+    const [radius, , , large, sweep] = arc!.split(' ').map(Number)
+    return { x: x!, y: y!, radius: radius!, large, sweep }
+  })
+}
+
+test('simultaneous collinear catches wrap opposite sides, even at zero turn angle', () => {
+  const s = initial(1)
+  s.pegs = s.pegs.map((_, i) => i === 0 || i === 3)
+  s.strings = [{ ...s.strings[0]!, a: 0, b: 6, rest: 2, snap: 3.5 }]
+  windNotch(s)
+  const arcs = wraps(s, 0)
+  assert.deepEqual(
+    arcs.map((a) => a.sweep),
+    [0, 1],
+  )
+  for (const [i, hole] of [0, 3].entries()) {
+    const center = scale(holes[hole]!, R)
+    const { x, y, radius } = arcs[i]!
+    assert.ok(Math.abs(Math.hypot(x - center.x, y - center.y) - radius) < 1e-6)
+    assert.equal(x < center.x, i === 0)
+  }
+})
+
+test('the approaching and departing yarn stays on the same side through each contact', () => {
+  const sample = winding(initial(41))
+  for (const angle of [15.5, 15.8, 16, 97.99, 98]) {
+    const arc = wraps(sample(angle / 30), 0)[0]!
+    assert.equal(arc.sweep, 1)
+    assert.ok(arc.x < holes[11]!.x * R)
+    assert.equal(arc.large, 0)
+  }
+  // Two visible pin edges split the same underlying segment on board 40.
+  const crowded = winding(initial(40))
+  for (const angle of [42, 43, 44]) {
+    assert.deepEqual(
+      wraps(crowded(angle / 30), 5).map((a) => a.sweep),
+      [0, 0, 1],
+    )
+  }
+})
+
+test('shared wraps separate and plucking holds the pin contacts and rim fixed', () => {
+  const s = wind(initial(41), 6).state
+  const from = structuredClone(s)
+  const radii = [1, 3, 5].map((i) => wraps(s, i)[0]!.radius)
+  assert.ok(radii[0]! < radii[1]! && radii[1]! < radii[2]!)
+  const rest = cordPaths(s)
+  const moving = cordPaths(s, 1, 0.75)
+  assert.match(moving[1]!.d, /Q/)
+  assert.equal(moving[1]!.d.replace(/Q[^ ]+ /g, 'L'), rest[1]!.d)
+  assert.deepEqual(moving[3], rest[3])
+  assert.deepEqual(s, from)
+})
+
+test('a pressed peg pushes the yarn to the far side and snapped strings disappear', () => {
+  const s = initial(41)
+  const pressed = simulateAction(s, { type: 'peg', hole: 8, notches: 4 }).state
+  const pin = scale(holes[8]!, R)
+  assert.ok(wraps(pressed, 4)[0]!.y < pin.y)
+  const snapped = wind(s, 8).state
+  assert.equal(cordPaths(snapped)[2], undefined)
+})

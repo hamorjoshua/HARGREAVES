@@ -67,6 +67,27 @@ test('simultaneous opposite contacts in the last substep form an S, ordered from
   ])
 })
 
+test('both moving ends keep their simultaneous catches on an already bent cord', () => {
+  const { s, c } = diametric([1, 2, 4, 5])
+  s.rotation = 6
+  c.bends = [
+    { hole: 1, side: 1 },
+    { hole: 4, side: -1 },
+  ]
+  const events: Event[] = []
+  windNotch(s, events)
+  assert.deepEqual(
+    events.map((e) => e.type),
+    ['catch', 'catch', 'wind'],
+  )
+  assert.deepEqual(c.bends, [
+    { hole: 2, side: 1 },
+    { hole: 1, side: 1 },
+    { hole: 4, side: -1 },
+    { hole: 5, side: -1 },
+  ])
+})
+
 test('a full lap around one peg has exactly one catch and one release', () => {
   const { s, c } = diametric([2])
   const events: Event[] = []
