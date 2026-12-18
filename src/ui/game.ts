@@ -1,4 +1,5 @@
 import { Session } from './session.ts'
+import { cost, winding } from './winding.ts'
 import {
   each,
   sprite,
@@ -55,8 +56,7 @@ const instructions = `<h3>Wind the strings</h3>
 <h3>End of play</h3>
 <p>Play for 24 turns or until three strings snap.</p>`
 let stage: ReturnType<typeof wind> | undefined
-let selected = 0,
-  drag = 0
+let selected = 0
 const game = new Session({
   name: 'Chords',
   words,
@@ -68,22 +68,25 @@ const game = new Session({
   pending: () => !!(stage || selected),
   clear: () => {
     stage = undefined
-    selected = drag = 0
+    selected = 0
+    gesture = undefined
   },
   experiments: { LINK_PAYMENT: 'Draw +1 per bend on a peg you placed' },
 })
 const R = 249
 const base = sprite('board-pillow', 640)
 const dyes = ['#2B4C6F', '#A83832', '#C9962E', '#36726D', '#684366', '#7D6E57']
-const cost = (n: number) => Math.max(0, n - C.FREE_NOTCHES) * C.EFFORT_COST
-function render(event?: Event, peek = 0) {
+function render(event?: Event, peek = 0, moving?: State) {
   const forecast = peek && game.preview !== 'off' ? wind(game.state, peek) : undefined
   const full = forecast && game.preview === 'full'
-  const s = event?.state ?? (full ? forecast.state : (stage?.state ?? game.state))
-  const offset = peek && !full ? peek : 0
-  const active = !event && !peek && !isTerminal(game.state)
+  const totals = event?.state ?? (full ? forecast.state : (stage?.state ?? game.state))
+  const s = moving ?? forecast?.state ?? totals
+  // Keep the nearest notch highlighted. The drag adds the remaining angle
+  // to the dial and wheel together, with the symbols kept upright.
+  const rotation = moving ? game.state.rotation + peek : s.rotation
+  const active = !event && !peek && !moving && !isTerminal(game.state)
   const catches = forecast?.events.filter((e) => e.type === 'catch').map((e) => e.string) ?? []
-  const wheel = `<g transform="rotate(${(s.rotation + offset) * 30})">${sprite('ring-wheel', 640)}</g>`
+  const wheel = `<g transform="rotate(${rotation * 30})">${sprite('ring-wheel', 640)}</g>`
   const strings = s.strings
     .map((c, i) => {
       if (!c.intact) return ''
@@ -115,9 +118,6 @@ function render(event?: Event, peek = 0) {
         '</g>'
       )
     })
-    .join('')
-  const badges = s.strings
-    .map((c) => (c.intact && tension(s, c) >= C.TIGHT_AT - C.EPS ? doubleBadge(s, c) : ''))
     .join('')
   const stray = !event && !isTerminal(s) ? strayPeg(s) : undefined
   const sockets = holes
@@ -152,10 +152,10 @@ function render(event?: Event, peek = 0) {
     })
     .join('')
   const ring = each(12, (i) => {
-    const pos = (i + s.rotation + offset) % 12
+    const pos = (i + rotation) % 12
     const n = (12 - pos) % 12
     const word = words[i % 4]!
-    const chosen = selected === n && n !== 0
+    const chosen = !moving && selected === n && n !== 0
     const top = pos === 0
     const intact = s.strings.find((c) => c.a === i || c.b === i)!.intact
     const angle = pos * 30
@@ -165,7 +165,7 @@ function render(event?: Event, peek = 0) {
       active && !stage && !top ? 'notch-' + n : '',
       word + ' · ' + n + (n === 1 ? ' notch · ' : ' notches · ') + cost(n) + ' effort',
       (chosen || top ? sprite('ring-target', 87) : '') +
-        `<g opacity="${faded ? 0.45 : 1}">${mark(word, 69, 0, 0, top || chosen ? '-active' : '')}</g>` +
+        `<g class="face" opacity="${faded ? 0.45 : 1}">${mark(word, 69, 0, 0, top || chosen ? '-active' : '')}</g>` +
         group(
           radial(angle + 180, 36),
           intact
@@ -179,7 +179,7 @@ function render(event?: Event, peek = 0) {
     event?.type === 'snap' && event.hole != null
       ? group(scale(holes[event.hole]!, R), sprite('fray', 56))
       : ''
-  const n = peek || selected
+  const n = moving ? peek : peek || selected
   const countdown = !stray
     ? ''
     : stray.hole === undefined
@@ -197,18 +197,14 @@ function render(event?: Event, peek = 0) {
     '</span>'
   const below =
     `<span class="row">${icon('cw', 18)}${n ? n + ' · ' + (cost(n) ? '−' + cost(n) : 'Free') : C.FREE_NOTCHES + ' free'}</span>${ruler}<span>${countdown}</span>` +
-    (full
-      ? '<span class="lengths">' +
-        s.strings.map((c) => (c.intact ? length(s, c).toFixed(2) : '×')).join(' · ') +
-        '</span>'
-      : '')
+    (full ? '<span class="lengths">' + stringLengths(s) + '</span>' : '')
   const details =
     stats(
-      stat('Turn', Math.min(s.turn, C.TURNS), C.TURNS),
-      stat('Score', score(s), game.target),
-      stat('Snaps', s.snaps, C.SNAP_LIMIT),
+      stat('Turn', Math.min(totals.turn, C.TURNS), C.TURNS),
+      stat('Score', score(totals), game.target),
+      stat('Snaps', totals.snaps, C.SNAP_LIMIT),
     ) +
-    `<div class="store"><span>Draw <b>${s.drawn}</b></span><span>Effort <b>${s.effort}</b></span><span class="row">Slack <b>${s.slack}</b><span class="spools">${each(C.SLACK_USES, (i) => picture(i < s.slack ? 'spool-slack' : 'spool-empty', 18))}</span></span></div>`
+    `<div class="store"><span>Draw <b>${totals.drawn}</b></span><span>Effort <b>${totals.effort}</b></span><span class="row">Slack <b>${totals.slack}</b><span class="spools">${each(C.SLACK_USES, (i) => picture(i < totals.slack ? 'spool-slack' : 'spool-empty', 18))}</span></span></div>`
   game.display(
     svg(
       '<defs><filter id="soft" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="1.5"/></filter></defs>' +
@@ -222,7 +218,9 @@ function render(event?: Event, peek = 0) {
         '<g id="dial">' +
         ring +
         '</g>' +
-        badges +
+        '<g id="badges">' +
+        badges(s) +
+        '</g>' +
         `<g class="gate"><path d="M-42 -288Q0 -322 42 -288" stroke="#592918" stroke-width="11" stroke-linecap="round" fill="none"/><path d="M-42 -288Q0 -322 42 -288" stroke="#e2a84e" stroke-width="5" stroke-linecap="round" fill="none"/><path d="M-14 -307H14L0 -286Z" stroke="#fff0c9" stroke-linejoin="round" stroke-width="3" fill="#a83423"/></g>` +
         snap,
     ),
@@ -230,14 +228,16 @@ function render(event?: Event, peek = 0) {
     details,
     event
       ? prompt(eventTitle(event), 'Tap anywhere to skip playback.', '', 'cw')
-      : peek
+      : peek || moving
         ? prompt(
             'Turn preview',
-            full
-              ? notches(peek) + ' · String lengths below the ring.'
-              : forecast
-                ? new Set(catches).size + ' strings catch.'
-                : 'Release to turn the ring.',
+            !peek
+              ? 'Release to cancel.'
+              : full
+                ? notches(peek) + ' · String lengths below the ring.'
+                : forecast
+                  ? new Set(catches).size + ' strings catch.'
+                  : 'Release to turn the ring.',
             '',
             'eye',
           )
@@ -328,6 +328,14 @@ function eventTitle(e: Event) {
       return e.type[0]!.toUpperCase() + e.type.slice(1)
   }
 }
+function stringLengths(s: State) {
+  return s.strings.map((c) => (c.intact ? length(s, c).toFixed(2) : '×')).join(' · ')
+}
+function badges(s: State) {
+  return s.strings
+    .map((c) => (c.intact && tension(s, c) >= C.TIGHT_AT - C.EPS ? doubleBadge(s, c) : ''))
+    .join('')
+}
 // A ×2 tag at the middle of a tight string's longest segment.
 function doubleBadge(s: State, c: State['strings'][number]) {
   const pts = points(s, c).map((p) => scale(p, R))
@@ -349,26 +357,39 @@ function pathOf(s: State, i: number) {
     .map((p) => xy(scale(p, R)))
     .join(' ')
 }
-// The pegs stay fixed. Only move the endpoints between two engine events.
-function sweep(previous: State, next: State, duration: number) {
-  const g = document.querySelector('#dial')!
+// Endpoints follow the rim while intermediate vertices stay on the pegs.
+// Both direct manipulation and tap playback use the same positioning.
+function wheelMotion(baseRotation: number) {
+  const dial = document.querySelector('#dial')!
   const wheel = document.querySelector('#wheel')!
+  const faces = dial.querySelectorAll('.face')
   const lines = document.querySelectorAll('#strings polyline')
-  const start = performance.now()
-  function frame(now: number) {
-    if (!g.isConnected) return
-    const f = Math.min(1, (now - start) / duration)
-    const rotation = previous.rotation + (next.rotation - previous.rotation) * f
-    const state = { ...(f === 1 ? next : previous), rotation }
-    g.setAttribute('transform', 'rotate(' + (rotation - next.rotation) * 30 + ')')
-    wheel.setAttribute('transform', g.getAttribute('transform')!)
+  const tags = document.querySelector('#badges')!
+  const lengths = document.querySelector('.lengths')
+  return (s: State) => {
+    if (!dial.isConnected) return false
+    const degrees = (s.rotation - baseRotation) * 30
+    dial.setAttribute('transform', `rotate(${degrees})`)
+    wheel.setAttribute('transform', `rotate(${degrees})`)
+    faces.forEach((face) => face.setAttribute('transform', `rotate(${-degrees})`))
     let j = 0
-    next.strings.forEach((c, i) => {
+    s.strings.forEach((c, i) => {
       if (!c.intact) return
-      const path = pathOf(state, i)
+      const path = pathOf(s, i)
       for (let layer = 0; layer < 4; layer++) lines[j++]!.setAttribute('points', path)
     })
-    if (f < 1) requestAnimationFrame(frame)
+    tags.innerHTML = badges(s)
+    if (lengths) lengths.textContent = stringLengths(s)
+    return true
+  }
+}
+function sweep(previous: State, next: State, duration: number) {
+  const move = wheelMotion(next.rotation)
+  const start = performance.now()
+  function frame(now: number) {
+    const f = Math.min(1, (now - start) / duration)
+    const rotation = previous.rotation + (next.rotation - previous.rotation) * f
+    if (move({ ...(f === 1 ? next : previous), rotation }) && f < 1) requestAnimationFrame(frame)
   }
   frame(start)
 }
@@ -399,10 +420,10 @@ async function playback(events: Event[]) {
     return ms
   })
 }
-async function turn(n: number) {
+async function turn(n: number, dragged = false) {
   stage = wind(game.state, n)
   selected = 0
-  await playback(stage.events)
+  if (!dragged) await playback(stage.events)
   render()
 }
 async function act(a: Action) {
@@ -426,10 +447,46 @@ function key(k: string) {
   }
 }
 function hold(k: string, show: boolean) {
-  if (!gesture?.moved && !stage) render(undefined, show ? Number(k.split('-')[1]) : 0)
+  if (!gesture?.drag && !stage) render(undefined, show ? Number(k.split('-')[1]) : 0)
 }
-type Gesture = { id: number; x: number; y: number; last: number; total: number; moved: boolean }
+function beginDrag(start: State) {
+  const sample = winding(start)
+  let last: State | undefined
+  let move: ReturnType<typeof wheelMotion> | undefined
+  let notch = -1
+  return (offset: number) => {
+    const s = sample(offset)
+    const n = Math.round(offset)
+    // Rebuild targets and peg highlights only at a new notch or engine
+    // event. Between them just move the existing SVG elements.
+    if (n === notch && s.strings === last?.strings && move?.(s)) return
+    render(undefined, n, s)
+    move = wheelMotion(start.rotation + n)
+    move(s)
+    notch = n
+    last = s
+  }
+}
+type Gesture = {
+  id: number
+  x: number
+  y: number
+  last: number
+  offset: number
+  drag?: ReturnType<typeof beginDrag>
+  frame?: number
+}
 let gesture: Gesture | undefined
+const board = document.getElementById('board')!
+// A quick drag can otherwise be interpreted as a fling and suppress the
+// next tap on an action button. Leave taps and holds alone.
+board.addEventListener(
+  'touchmove',
+  (e) => {
+    if (gesture?.drag && e.cancelable) e.preventDefault()
+  },
+  { passive: false },
+)
 document.addEventListener('pointerdown', (e) => {
   if (stage || game.playing || gesture || isTerminal(game.state) || !e.isPrimary || e.button !== 0)
     return
@@ -444,38 +501,42 @@ document.addEventListener('pointerdown', (e) => {
     x,
     y,
     last: Math.atan2(e.clientY - y, e.clientX - x),
-    total: 0,
-    moved: false,
+    offset: 0,
   }
 })
 document.addEventListener('pointermove', (e) => {
   const g = gesture
   if (!g || g.id !== e.pointerId) return
   const angle = Math.atan2(e.clientY - g.y, e.clientX - g.x)
-  g.total += Math.atan2(Math.sin(angle - g.last), Math.cos(angle - g.last))
+  const delta = Math.atan2(Math.sin(angle - g.last), Math.cos(angle - g.last))
   g.last = angle
-  if (Math.abs(g.total) > 0.09) g.moved = true
-  const n = Math.max(0, Math.min(11, Math.round((g.total * 6) / Math.PI)))
-  if (g.moved && n !== drag) {
-    drag = n
-    render(undefined, n)
+  g.offset = Math.max(0, Math.min(C.POSITIONS - 1, g.offset + (delta * 6) / Math.PI))
+  if (!g.drag) {
+    // Allow a small amount of movement on a tap. Capture on the stable
+    // container because rendering a new notch replaces the SVG itself.
+    if (g.offset < 0.09) return
+    board.setPointerCapture(e.pointerId)
+    g.drag = beginDrag(game.state)
   }
+  if (g.frame === undefined)
+    g.frame = requestAnimationFrame(() => {
+      g.frame = undefined
+      if (gesture === g) g.drag!(g.offset)
+    })
 })
 document.addEventListener('pointerup', (e) => {
-  if (!gesture || gesture.id !== e.pointerId) return
-  const moved = gesture.moved
+  const g = gesture
+  if (!g || g.id !== e.pointerId) return
   gesture = undefined
-  if (moved) {
-    const n = drag
-    drag = 0
-    if (n) void turn(n)
+  if (g.drag) {
+    const n = Math.round(g.offset)
+    if (n) void turn(n, true)
     else render()
   }
 })
-document.addEventListener('pointercancel', () => {
-  if (gesture) {
+document.addEventListener('pointercancel', (e) => {
+  if (gesture?.id === e.pointerId) {
     gesture = undefined
-    drag = 0
     render()
   }
 })
