@@ -5,23 +5,22 @@ import {
   score,
   simulateAction,
   successors,
+  wind,
   tension,
   type Action,
   type State,
 } from '../src/engine/index.ts'
 
 // Each candidate has completed all notches, snap checks, the gate action
-// and any knot. Encourage safe Draws, enough slack and a sparse peg field.
+// and any knot. Since every turn must wind at least one notch, look one
+// forced turn ahead: count the snaps that even the gentlest next turn (one to
+// three notches) cannot avoid.
 function evaluate(s: State) {
   if (isTerminal(s)) return score(s) - (s.turn <= C.TURNS ? 4 : 0)
   const load = s.strings.reduce((sum, c) => sum + (c.intact ? tension(s, c) : 0), 0)
-  return (
-    score(s) -
-    2 * s.snaps -
-    0.6 * load -
-    0.8 * s.pegs.filter(Boolean).length +
-    0.04 * (C.SLACK_USES - s.slack)
-  )
+  let danger = Infinity
+  for (let n = 1; n <= C.FREE_NOTCHES; n++) danger = Math.min(danger, wind(s, n).state.snaps - s.snaps)
+  return score(s) - 6 * danger - 2 * s.snaps - 0.6 * load + 0.04 * (C.SLACK_USES - s.slack)
 }
 
 export function bot(seed: number) {

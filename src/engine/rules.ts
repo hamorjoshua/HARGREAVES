@@ -5,20 +5,23 @@ export const C = {
   R_IN: 0.35,
   R_OUT: 0.7,
   MIN_SPAN: 4,
-  SNAP_MARGIN: 0.5,
+  SNAP_MARGIN: 0.75,
   SUBSTEPS: 30,
   START_PEGS: 3,
   PEG_CLEARANCE: 0.05,
-  FREE_NOTCHES: 3,
+  PIN_RANGE: 0.18, // a peg this close to one string segment presses into it
+  FREE_NOTCHES: 2,
   EFFORT_COST: 1,
-  KNOT_EVERY: 3,
+  KNOT_EVERY: 8,
   TURNS: 24,
   SNAP_LIMIT: 3,
   DRAW_BASE: 1,
   DEEP_BONUS: 1,
   SLACK_USES: 4,
   SLACK_UNIT: 0.2,
-  INTACT_BONUS: 2,
+  SNAP_COST: 8,
+  TIGHT_AT: 0.5, // tension at which a string's bends pay TIGHT_MULTIPLIER times
+  TIGHT_MULTIPLIER: 2,
   EPS: 1e-9, // distance for contact and roundoff at geometric boundaries
   FLAGS: {
     PREVIEW: 'off',

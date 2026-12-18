@@ -16,8 +16,10 @@ import {
   points,
   position,
   removePeg,
+  tension,
   turnAngle,
   windNotch,
+  pinTarget,
 } from './geometry.ts'
 export {
   C,
@@ -29,7 +31,7 @@ export {
   type Point,
   type State,
 } from './rules.ts'
-export { holes, length, points, position, tension } from './geometry.ts'
+export { holes, length, pinTarget, points, position, tension } from './geometry.ts'
 
 const indices = () => Array.from({ length: C.POSITIONS }, (_, i) => i)
 
@@ -87,11 +89,17 @@ export function gateString(s: State) {
   return s.strings.find((c) => c.a === i || c.b === i)!
 }
 
+// Draw scores every intact string on the board, not only the gate's own.
 export function drawValue(s: State) {
-  const c = gateString(s)
+  return s.strings.reduce((sum, c) => sum + stringValue(s, c), 0)
+}
+
+// A string's bends, doubled once its tension reaches TIGHT_AT.
+export function stringValue(s: State, c: Cord) {
   if (!c.intact) return 0
   const path = points(s, c)
-  return c.bends.reduce((sum, { hole }, i) => {
+  const multiplier = tension(s, c) >= C.TIGHT_AT - C.EPS ? C.TIGHT_MULTIPLIER : 1
+  return multiplier * c.bends.reduce((sum, { hole }, i) => {
     const angle = turnAngle(path[i]!, path[i + 1]!, path[i + 2]!)
     return (
       sum +
@@ -141,7 +149,7 @@ function choices(s: State, notches: number): Action[] {
   switch (gate(s) % 4) {
     case 0:
       for (let hole = 0; hole < C.HOLES; hole++)
-        if (clear(s, hole)) actions.push({ type: 'peg', hole, notches })
+        if (clear(s, hole) || pinTarget(s, hole)) actions.push({ type: 'peg', hole, notches })
       break
     case 1:
       s.pegs.forEach((p, hole) => {
@@ -149,7 +157,7 @@ function choices(s: State, notches: number): Action[] {
       })
       break
     case 2:
-      if (gateString(s).intact) actions.push({ type: 'draw', notches })
+      if (s.strings.some((c) => c.intact)) actions.push({ type: 'draw', notches })
       break
     case 3:
       if (s.slack > 0 && gateString(s).intact) actions.push({ type: 'slack', notches })
@@ -164,7 +172,7 @@ export function isTerminal(s: State) {
 
 // During play show what the intact bonus would contribute if play ended now.
 export function score(s: State) {
-  return s.drawn - s.effort + C.INTACT_BONUS * s.strings.filter((c) => c.intact).length
+  return s.drawn - s.effort - C.SNAP_COST * s.snaps
 }
 
 function advance(s: State, events?: Event[]) {
@@ -211,17 +219,21 @@ function knot(s: State, events?: Event[]) {
 
 function finish(s: State, action: Action, events?: Event[]) {
   switch (action.type) {
-    case 'peg':
+    case 'peg': {
+      const pin = pinTarget(s, action.hole)
       s.pegs[action.hole] = s.playerPegs[action.hole] = true
-      emit(events, s, 'peg', { hole: action.hole })
+      if (pin) s.strings[pin.string]!.bends.splice(pin.index, 0, { hole: action.hole, side: pin.side })
+      emit(events, s, 'peg', { hole: action.hole, ...(pin && { string: pin.string }) })
+      if (pin) snapCheck(s, events)
       break
+    }
     case 'pull':
       removePeg(s, action.hole, events, 'pull')
       break
     case 'draw': {
       const points = drawValue(s)
       s.drawn += points
-      emit(events, s, 'draw', { points, string: s.strings.indexOf(gateString(s)) })
+      emit(events, s, 'draw', { points })
       break
     }
     case 'slack': {

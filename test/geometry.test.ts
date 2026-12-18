@@ -8,6 +8,9 @@ import {
   length,
   tension,
   drawValue,
+  stringValue,
+  pinTarget,
+  simulateAction,
   type Event,
   type Cord,
 } from '../src/engine/index.ts'
@@ -115,8 +118,34 @@ test('an obtuse turn earns the deep bonus', () => {
   const { s, c } = diametric([9])
   c.b = 4
   c.bends = [{ hole: 9, side: 1 }]
-  // q0 -> h9 goes down, h9 -> q4 goes right and up.
-  assert.equal(drawValue(s), C.DRAW_BASE + C.DEEP_BONUS)
+  // q0 -> h9 goes down, h9 -> q4 goes right and up. Slack keeps it below TIGHT_AT.
+  c.snap = 100
+  assert.ok(tension(s, c) < C.TIGHT_AT)
+  assert.equal(stringValue(s, c), C.DRAW_BASE + C.DEEP_BONUS)
+})
+
+test('a tight string pays its bends multiplied', () => {
+  const { s, c } = diametric([9])
+  c.b = 4
+  c.bends = [{ hole: 9, side: 1 }]
+  c.rest = length(s, c) - 0.5
+  c.snap = length(s, c) + 0.5
+  assert.ok(Math.abs(tension(s, c) - 0.5) < C.EPS)
+  assert.equal(stringValue(s, c), C.TIGHT_MULTIPLIER * (C.DRAW_BASE + C.DEEP_BONUS))
+  c.rest = length(s, c) - 0.4
+  assert.equal(stringValue(s, c), C.DRAW_BASE + C.DEEP_BONUS)
+})
+
+test('Draw scores every intact string, and a snapped string scores nothing', () => {
+  const { s, c } = diametric([9])
+  c.b = 4
+  c.bends = [{ hole: 9, side: 1 }]
+  c.snap = 100
+  const twin: Cord = { ...c, a: 6, b: 10, bends: [{ hole: 9, side: 1 }] }
+  s.strings.push(twin)
+  assert.equal(drawValue(s), stringValue(s, c) + stringValue(s, twin))
+  twin.intact = false
+  assert.equal(drawValue(s), stringValue(s, c))
 })
 
 test('two catches 0.073° apart in one substep are resolved in sweep order', () => {
@@ -168,6 +197,7 @@ test('Pull collapses consecutive visits to the same peg into one support', () =>
 test('link payment applies only to player-placed bends when enabled', () => {
   const { s, c } = diametric([0])
   c.bends = [{ hole: 0, side: -1 }]
+  c.snap = 100
   const base = drawValue(s)
   s.flags.LINK_PAYMENT = true
   assert.equal(drawValue(s), base)
@@ -175,4 +205,29 @@ test('link payment applies only to player-placed bends when enabled', () => {
   assert.equal(drawValue(s), base + 1)
   removePeg(s, 0)
   assert.equal(s.playerPegs[0], false)
+})
+
+test('a peg pressed beside a string bends it on the far side', () => {
+  // h0 sits at 30°, radius R_IN: 0.175 to the right of the vertical diameter.
+  const { s, c } = diametric([])
+  s.rotation = 11
+  s.turn = 1
+  const { state, events } = simulateAction(s, { type: 'peg', hole: 0, notches: 1 })
+  const pinned = state.strings[0]!
+  assert.equal(pinned.bends.length, 1)
+  assert.equal(pinned.bends[0]!.hole, 0)
+  const h0 = { x: C.R_IN * Math.sin(Math.PI / 6), y: C.R_IN * Math.cos(Math.PI / 6) }
+  const expected = Math.hypot(h0.x, 1 - h0.y) + Math.hypot(h0.x, 1 + h0.y)
+  assert.ok(Math.abs(length(state, pinned) - expected) < 1e-9)
+  assert.ok(state.playerPegs[0])
+  assert.equal(events.find((e) => e.type === 'peg')!.string, 0)
+  assert.equal(c.bends.length, 0, 'input state unchanged')
+})
+
+test('a pin is refused when another peg lies in the pushed triangle', () => {
+  const { s } = diametric([6])
+  assert.equal(pinTarget(s, 0), undefined)
+  const { s: open } = diametric([])
+  assert.deepEqual(pinTarget(open, 0), { string: 0, index: 0, side: pinTarget(open, 0)!.side })
+  assert.equal(pinTarget(open, 7), undefined, 'h7 is too far from the string')
 })
