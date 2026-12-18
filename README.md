@@ -17,7 +17,7 @@ npm ci
 npm run dev
 ```
 
-Open the local URL from Vite. The book icon explains the rules. Settings control the score target, playback speed, previews and experimental rules. The curved arrow undoes a choice or a turn. The circular arrow opens the deal selector. Completed turns save in this browser on this device.
+Open the local URL from Vite. Tap a symbol below the board for a quick action guide, or use the book for the full rules. Settings control the score target, playback speed, previews and experimental rules. The curved arrow undoes a choice or a turn. The circular arrow opens the deal selector. Completed turns save in this browser on this device.
 
 ## Install and play offline
 
@@ -39,4 +39,4 @@ The rules live in `src/engine/`, the board and controls in `src/ui/`, and the of
 
 ## Artwork
 
-The board uses a 640 × 640 SVG coordinate system. The illustration in `public/art/` is 1280 × 1280. Keep movable pieces and touch targets aligned with the coordinates in the engine. The WebP sprites have matching PNG fallbacks. App icons, maskable artwork and Apple launch screens are in `public/`. The production service worker caches them alongside the game.
+The board uses a 640 × 640 SVG coordinate system. The illustration in `public/art/` is 1280 × 1280. Keep movable pieces and touch targets aligned with the coordinates in the engine. The scenery is a separate background so it can scale independently from the board. The WebP sprites have matching PNG fallbacks. App icons, maskable artwork and Apple launch screens are in `public/`. The production service worker caches them alongside the game.

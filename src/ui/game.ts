@@ -40,12 +40,20 @@ const words = ['Peg', 'Pull', 'Draw', 'Slack']
 const guide = [
   'Place a peg in a gold hole or use an indigo hole to bend a string at once.',
   'Remove a peg. Strings spring toward a straight line and can catch other pegs along the way.',
-  'Score every intact string: 1 per bend, 1 extra for every bend of at least 90°, doubled on a tight string.',
+  'Each bend earns 1 point. Bends of at least 90° earn 1 extra. Tight strings score double.',
   'Loosen the string at the gate. Each of four uses increases its rest and snap lengths by 0.2.',
 ]
-const instructions = `<p><b>Wind strings onto pegs, then Draw to score.</b> Drag the ring clockwise or tap a symbol to bring it to the top gate. The first two notches of each turn are free. Each extra notch costs 1 point.</p>
-<p>Each dye marks one string. Thick, pale yarn is close to snapping. Draw scores all intact strings. A ×2 tag doubles a string’s bend score at half tension or more. A string that stretches too far snaps and pops its sharpest peg. Crossing strings are safe. Place an ivory peg beside a string to bend it now, or in its path to catch it later. A stray peg appears every eighth turn if there’s room. The line under the ring counts down to it, and a dashed red circle marks its hole.</p>
-<p>Play 24 turns or until three strings snap. Each snap costs 8 points. A snapped string stops scoring and can no longer take Slack.</p>`
+const instructions = `<h3>Wind the strings</h3>
+<p>Bend strings around pegs, then use Draw to score. Drag the ring clockwise or tap a symbol to bring it to the gate at the top.</p>
+<p>Your first two notches each turn are free. Each extra notch costs 1 point.</p>
+<h3>Place a peg</h3>
+<p>Put an ivory peg beside a string to bend it immediately, or in its path to catch it later. Strings can cross safely.</p>
+<p>Every eighth turn, a stray peg arrives if there’s room. The countdown below the ring tells you when. A dashed red circle shows where it would land.</p>
+<h3>Watch the tension</h3>
+<p>Draw scores every intact string. At half tension, a string gains a ×2 tag and its bends pay double.</p>
+<p>Thick, pale yarn is close to snapping. A snap pops the peg at the sharpest bend and costs 8 points. Broken strings cannot score or take Slack.</p>
+<h3>End of play</h3>
+<p>Play for 24 turns or until three strings snap.</p>`
 let stage: ReturnType<typeof wind> | undefined
 let selected = 0,
   drag = 0
@@ -182,14 +190,15 @@ function render(event?: Event, peek = 0) {
           : 'in ' + stray.turns + (stray.turns === 1 ? ' turn' : ' turns'))
   const ruler =
     '<span class="detents" aria-label="Two free notches, then one point per notch">' +
-    each(C.POSITIONS - 1, (i) =>
-      picture(i < C.FREE_NOTCHES ? 'notch-free' : 'notch-paid', 18, i < n ? 'turn' : ''),
+    each(
+      C.POSITIONS - 1,
+      (i) => `<i class="${i < C.FREE_NOTCHES ? 'free' : ''} ${i < n ? 'turn' : ''}"></i>`,
     ) +
     '</span>'
   const below =
-    `<span class="row">${icon('cw')}${n ? n + ' · ' + (cost(n) ? '−' + cost(n) : 'Free') : C.FREE_NOTCHES + ' free'}</span>${ruler}<span>${countdown}</span>` +
+    `<span class="row">${icon('cw', 18)}${n ? n + ' · ' + (cost(n) ? '−' + cost(n) : 'Free') : C.FREE_NOTCHES + ' free'}</span>${ruler}<span>${countdown}</span>` +
     (full
-      ? '<span>' +
+      ? '<span class="lengths">' +
         s.strings.map((c) => (c.intact ? length(s, c).toFixed(2) : '×')).join(' · ') +
         '</span>'
       : '')
@@ -197,16 +206,9 @@ function render(event?: Event, peek = 0) {
     stats(
       stat('Turn', Math.min(s.turn, C.TURNS), C.TURNS),
       stat('Score', score(s), game.target),
-      stat(
-        'Snaps',
-        s.snaps,
-        C.SNAP_LIMIT,
-        '<span class="breaks">' +
-          each(C.SNAP_LIMIT, (i) => picture(i < s.snaps ? 'fray' : 'socket', 16)) +
-          '</span>',
-      ),
+      stat('Snaps', s.snaps, C.SNAP_LIMIT),
     ) +
-    `<div class="store"><span>Draw <b>${s.drawn}</b></span><span>Effort <b>${s.effort}</b></span><span class="row">Slack <b>${s.slack}</b><span class="spools">${each(C.SLACK_USES, (i) => picture(i < s.slack ? 'spool-slack' : 'spool-empty', 22))}</span></span></div>`
+    `<div class="store"><span>Draw <b>${s.drawn}</b></span><span>Effort <b>${s.effort}</b></span><span class="row">Slack <b>${s.slack}</b><span class="spools">${each(C.SLACK_USES, (i) => picture(i < s.slack ? 'spool-slack' : 'spool-empty', 18))}</span></span></div>`
   game.display(
     svg(
       '<defs><filter id="soft" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="1.5"/></filter></defs>' +
@@ -221,7 +223,7 @@ function render(event?: Event, peek = 0) {
         ring +
         '</g>' +
         badges +
-        sprite('gate-housing', 114, 0, -288, 74) +
+        `<g class="gate"><path d="M-42 -288Q0 -322 42 -288" stroke="#592918" stroke-width="11" stroke-linecap="round" fill="none"/><path d="M-42 -288Q0 -322 42 -288" stroke="#e2a84e" stroke-width="5" stroke-linecap="round" fill="none"/><path d="M-14 -307H14L0 -286Z" stroke="#fff0c9" stroke-linejoin="round" stroke-width="3" fill="#a83423"/></g>` +
         snap,
     ),
     below,
@@ -288,14 +290,19 @@ function controls(s: State) {
     const word = words[(gate(s) - selected + 12) % 4]!
     return prompt(
       'Turn to ' + word,
-      guide[(gate(s) - selected + 12) % 4]!,
+      [
+        'Choose a hole to place a peg. Indigo holes bend a string right away.',
+        'Remove a peg to release the strings around it.',
+        'Score all bends. Tight strings pay double.',
+        'Loosen the string at the gate to reduce its tension.',
+      ][(gate(s) - selected + 12) % 4]!,
       btn('confirm', icon('cw') + 'Turn', 'primary') + btn('undo', 'Cancel'),
       word,
     )
   }
   return prompt(
     'Turn the ring',
-    'Drag clockwise or tap a symbol to bring it to the top gate.' +
+    'Drag clockwise or tap a symbol to bring it to the gate at the top.' +
       (s.turn % C.KNOT_EVERY === 0 ? ' A peg arrives this turn.' : ''),
     '',
     'cw',

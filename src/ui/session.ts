@@ -1,7 +1,7 @@
 import '../frame/frame.css'
 import './style.css'
 import { start } from '../frame/start.ts'
-import { icon, btn, actionKey, prompt } from './art.ts'
+import { brand, icon, btn, actionKey, prompt } from './art.ts'
 import { initial, isTerminal, score, type Flags, type State } from '../engine/index.ts'
 import { boards, targets } from '../engine/boards.ts'
 
@@ -38,7 +38,7 @@ function write(key: string, value: unknown) {
   }
 }
 function tool(key: string, label: string, glyph = key, disabled = false) {
-  return `<button data-key="${key}" aria-label="${label}" title="${label}" class="tool" ${disabled ? 'disabled' : ''}>${icon(glyph, 42, disabled ? '-disabled' : '')}</button>`
+  return `<button data-key="${key}" aria-label="${label}" title="${label}" class="tool" ${disabled ? 'disabled' : ''}>${icon(glyph, 21)}${key === 'new' ? '<span>New game</span>' : ''}</button>`
 }
 function open(title: string, body: string) {
   modal.innerHTML = `<section class="dialog-head"><h2 id="dialog-title">${title}</h2>${tool('close', 'Close')}</section><div class="pages">${body}</div>`
@@ -116,18 +116,27 @@ export class Session {
 
   private help(index = 0) {
     const g = this.game
+    const guide =
+      '<div class="guide">' +
+      g.words
+        .map(
+          (w, i) =>
+            `<div id="word${i}" class="${i + 1 === index ? 'focus' : ''}">${icon(w, 46)}<div><h3>${w}</h3><p>${g.guide[i]}</p></div></div>`,
+        )
+        .join('') +
+      '</div>'
+    if (index) {
+      open('Actions', guide + btn('help', 'How to play', 'primary'))
+      $('#word' + (index - 1)).scrollIntoView({ block: 'nearest' })
+      return
+    }
     open(
-      'Pattern Book',
+      'How to play',
       '<img class="diagram" src="./art/diagram.webp" alt="The turning wheel winds yarn around a pin">' +
+        '<div class="instructions">' +
         g.instructions +
-        '<div class="guide">' +
-        g.words
-          .map(
-            (w, i) =>
-              `<div id="word${i}" class="${i + 1 === index ? 'focus' : ''}">${icon(w, 46)}<div><h3>${w}</h3><p>${g.guide[i]}</p></div></div>`,
-          )
-          .join('') +
         '</div>' +
+        guide +
         options(
           'Target',
           'goal',
@@ -136,7 +145,6 @@ export class Session {
         ) +
         btn('close', 'Back to game', 'primary'),
     )
-    if (index) $('#word' + (index - 1)).scrollIntoView({ block: 'nearest' })
   }
   private route(key: string) {
     const [name, n] = key.split('-')
@@ -177,8 +185,13 @@ export class Session {
     } else if (name === 'speed' || name === 'preview' || name === 'goal') {
       this.prefs[name === 'goal' ? 'level' : name] = Number(n)
       write(prefsKey, this.prefs)
-      if ($('#dialog-title').textContent === 'Settings') this.settings()
-      else this.help()
+      // Keep the current sheet in place so changing a target preserves reading position.
+      modal
+        .querySelectorAll<HTMLButtonElement>('[data-key^="' + name + '-"]')
+        .forEach((button, i) => {
+          button.classList.toggle('active', i === Number(n))
+          button.setAttribute('aria-pressed', String(i === Number(n)))
+        })
       this.game.render()
     } else if (!isTerminal(this.state)) this.game.key(key)
   }
@@ -219,13 +232,14 @@ export class Session {
     const value = score(this.state)
     const achieved = this.tiers.reduce((last, x, i) => (value >= x ? levels[i]! : last), '')
     $('#top').innerHTML =
-      `<h1>${this.game.name}</h1><div>${tool('undo', 'Undo', 'undo', !undo)}${tool('new', 'New game', 'restart')}${tool('help', 'How to play')}${tool('settings', 'Settings')}</div>`
+      `<div class="identity">${brand}<h1>${this.game.name}</h1><span class="board-number">Board ${this.state.seed}</span></div>
+       <div class="tools">${tool('undo', 'Undo', 'undo', !undo)}${tool('new', 'New game', 'restart')}${tool('help', 'How to play')}${tool('settings', 'Settings')}</div>`
     $('#board').innerHTML = field + '<div class="caption">' + below + '</div>'
     $('#bottom').innerHTML =
       '<section class="ledger">' +
       details +
       '</section>' +
-      `<div class="actions" aria-live="polite">${end ? prompt(achieved || 'Game complete', value + ' points · ' + (value >= this.target ? 'Target reached' : 'Target ' + this.target), btn('restart', 'Play again') + btn('new', 'New game', 'primary'), 'Draw') : action}</div>` +
+      `<div class="actions" aria-live="polite">${end ? prompt(achieved || 'Game complete', value + ' points · ' + (value >= this.target ? 'Target reached' : 'Target ' + this.target), btn('restart', 'Play again') + btn('new', 'New game', 'primary'), 'round') : action}</div>` +
       actionKey(this.game.words)
     document.body.classList.toggle('playing', this.playing)
     if (

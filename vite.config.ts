@@ -8,9 +8,9 @@ export default defineConfig({
       name: 'Chords',
       shortName: 'Chords',
       cachePrefix: 'hargreaves',
-      theme: '#2f241d',
-      background: '#f1ead9',
-      bar: '#2f241d',
+      theme: '#4c2930',
+      background: '#fff3e5',
+      bar: '#4c2930',
     }),
   ],
 })
