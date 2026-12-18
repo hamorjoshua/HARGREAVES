@@ -6,8 +6,8 @@ const pins = holes.map((p) => scale(p, R))
 // The wood cap is 28 units across. Allow room for the yarn and leave
 // space between adjacent pins even when both carry several layers.
 const pinRadius = 16
-const layerSpacing = 8
-const maxLift = 22
+const layerSpacing = 5
+const maxLift = 13
 
 // Signed radii pick the common tangent. A rim endpoint is a circle of radius
 // zero. Flipping the engine's y-axis puts a positive bend on the (-dy, dx) side.
@@ -111,7 +111,7 @@ function spaceWraps(guides: Guide[], layers: Wrap[][]) {
     let lift = 0
     for (const wrap of wraps) {
       const gap = Math.acos(Math.cos(angle - wrap.angle)) - half - wrap.half
-      const overlap = Math.min(1, Math.max(0, 1 - gap / 0.5), half / 0.1, wrap.half / 0.1)
+      const overlap = Math.min(1, Math.max(0, 1 - gap / 0.3), half / 0.1, wrap.half / 0.1)
       lift = Math.max(lift, (wrap.lift + layerSpacing) * overlap)
     }
     lift = Math.min(maxLift, lift)
