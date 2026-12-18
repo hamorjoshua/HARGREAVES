@@ -144,16 +144,19 @@ function release(bends: Bend[], a: Point, b: Point, previous?: { a: Point; b: Po
       removed.push(...bends.splice(wrongSide ? i : i + 1, 1))
       continue
     }
+    // Match the distance tolerance in catches(). A cross product scales
+    // with segment length, including at subdivided simultaneous contacts.
+    const tolerance = distance(left, right) * C.EPS
     const signed = turn(left, p, right) * bend.side
     // A just-caught peg lies exactly on the line but presses against its
     // new side. An existing bend approaching that line has gone slack.
-    const atLimit =
-      previous &&
-      Math.abs(signed) <= C.EPS &&
-      turn(i === 0 ? previous.a : left, p, i === bends.length - 1 ? previous.b : right) *
-        bend.side >
-        C.EPS
-    if (signed < -C.EPS || atLimit) {
+    let atLimit = false
+    if (previous && Math.abs(signed) <= tolerance) {
+      const from = i === 0 ? previous.a : left
+      const to = i === bends.length - 1 ? previous.b : right
+      atLimit = turn(from, p, to) * bend.side > distance(from, to) * C.EPS
+    }
+    if (signed < -tolerance || atLimit) {
       removed.push(...bends.splice(i, 1))
       // A change to either adjacent segment can free another peg.
       i = Math.max(0, i - 1)
