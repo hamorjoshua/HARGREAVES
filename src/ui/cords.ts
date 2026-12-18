@@ -2,10 +2,11 @@ import { C, holes, points, type Cord, type Point, type State } from '../engine/i
 import { scale, xy } from './art.ts'
 
 export const R = 249
-const pins = holes.map((p) => scale(p, R))
-// The wood cap is 28 units across. Allow room for the yarn and leave
-// space between adjacent pins even when both carry several layers.
-const pinRadius = 16
+const sockets = holes.map((p) => scale(p, R))
+// The yarn sits just above the socket on the smaller gold collar.
+const wood = sockets.map((center, hole) => ({ center, hole, radius: 16 }))
+const gold = sockets.map(({ x, y }, hole) => ({ center: { x, y: y - 3 }, hole, radius: 11 }))
+type Pin = (typeof wood)[number]
 const layerSpacing = 5
 const maxLift = 13
 
@@ -33,32 +34,33 @@ function cross(a: Point, b: Point, p: Point) {
   return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)
 }
 
+function obstruction(a: Guide, b: Guide, pegs: Pin[]) {
+  const { from, to } = tangent(a, b)
+  const dx = to.x - from.x
+  const dy = to.y - from.y
+  const length = Math.hypot(dx, dy)
+  let deepest: number = C.EPS
+  let hit: Guide | undefined
+  for (const { hole, center, radius } of pegs) {
+    if (hole === a.hole || hole === b.hole) continue
+    const along = (center.x - from.x) * dx + (center.y - from.y) * dy
+    if (along <= 0 || along >= length * length) continue
+    const side = b.sides[hole]!
+    const depth = radius + (side * cross(from, to, center)) / length
+    if (depth > deepest) {
+      hit = { center, hole, radius: side * radius, sides: b.sides }
+      deepest = depth
+    }
+  }
+  return hit
+}
+
 // The rules use point pegs. The yarn meets the edge of a visible pin a
 // little earlier and leaves it a little later. Split at the deepest obstacle
 // and recheck both tangents, without adding any bends to the game state.
-function routeAroundPins(guides: Guide[], pegs: number[]) {
+function routeAroundPins(guides: Guide[], pegs: Pin[]) {
   for (let i = 1; i < guides.length; i++) {
-    const a = guides[i - 1]!
-    const b = guides[i]!
-    const { from, to } = tangent(a, b)
-    const dx = to.x - from.x
-    const dy = to.y - from.y
-    const length = Math.hypot(dx, dy)
-    let deepest: number = C.EPS
-    let hit: Guide | undefined
-    for (const hole of pegs) {
-      if (hole === a.hole || hole === b.hole) continue
-      const center = pins[hole]!
-      const along = (center.x - from.x) * dx + (center.y - from.y) * dy
-      if (along <= 0 || along >= length * length) continue
-
-      const side = b.sides[hole]!
-      const depth = pinRadius + (side * cross(from, to, center)) / length
-      if (depth > deepest) {
-        hit = { center, hole, radius: side * pinRadius, sides: b.sides }
-        deepest = depth
-      }
-    }
+    const hit = obstruction(guides[i - 1]!, guides[i]!, pegs)
     if (hit) {
       guides.splice(i, 0, hit)
       i--
@@ -66,7 +68,7 @@ function routeAroundPins(guides: Guide[], pegs: number[]) {
   }
 }
 
-function route(s: State, c: Cord): Guide[] {
+function route(s: State, c: Cord, pins: Pin[]): Guide[] {
   // Use the side at the last engine substep until a catch is recorded.
   // A free pin exactly on that line has just been released. All visual
   // subdivisions of the same game segment must agree on its side.
@@ -78,13 +80,13 @@ function route(s: State, c: Cord): Guide[] {
   const guides: Guide[] = [{ center: path[0]!, radius: 0, sides: [] }]
   for (let i = 1; i < path.length; i++) {
     const bend = c.bends[i - 1]
-    const sides = pins.map((p) => {
+    const sides = sockets.map((p) => {
       const d = cross(before[i - 1]!, before[i]!, p)
       return -Math.sign(Math.abs(d) > C.EPS ? d : cross(after[i - 1]!, after[i]!, p))
     })
     guides.push({
-      center: path[i]!,
-      radius: bend ? bend.side * pinRadius : 0,
+      center: bend ? pins[bend.hole]!.center : path[i]!,
+      radius: bend ? bend.side * pins[bend.hole]!.radius : 0,
       hole: bend?.hole,
       sides,
     })
@@ -129,11 +131,12 @@ function straighten(guides: Guide[]) {
     const next = guides[i + 1]!
     const a = tangent(prev, g).to
     const b = tangent(g, next).from
+    // Compare the tangent directions at the collar. Their centres can
+    // double back during a pull even after the yarn itself runs straight.
     const forward =
-      (g.center.x - prev.center.x) * (next.center.x - g.center.x) +
-      (g.center.y - prev.center.y) * (next.center.y - g.center.y)
+      (a.x - g.center.x) * (b.x - g.center.x) + (a.y - g.center.y) * (b.y - g.center.y)
     if (forward > 0 && cross(g.center, a, b) * g.radius > 0) {
-      next.sides = pins.map((p, h) =>
+      next.sides = sockets.map((p, h) =>
         h === g.hole ? Math.sign(g.radius) : -Math.sign(cross(prev.center, next.center, p)),
       )
       guides.splice(i, 1)
@@ -173,17 +176,93 @@ function shape(guides: Guide[], wave: number) {
   return { d, badge }
 }
 
-export function cordPaths(s: State, pluck?: number, wave = 0) {
+function boardPins(s: State) {
+  return wood.map((pin, i) => (s.playerPegs[i] ? gold[i]! : pin))
+}
+
+function layout(s: State) {
+  const pins = boardPins(s)
   const layers: Wrap[][] = pins.map(() => [])
-  const pegs = s.pegs.flatMap((present, i) => (present ? [i] : []))
-  return s.strings.map((c, i) => {
+  const pegs = pins.filter((pin) => s.pegs[pin.hole])
+  return s.strings.map((c) => {
     if (!c.intact) return undefined
-    const guides = route(s, c)
+    const guides = route(s, c, pins)
     routeAroundPins(guides, pegs)
     spaceWraps(guides, layers)
     // Moving outward can lift the strand off one pin or into another.
     straighten(guides)
     routeAroundPins(guides, pegs)
-    return shape(guides, i === pluck ? wave : 0)
+    return guides
   })
+}
+
+export function cordPaths(s: State, pluck?: number, wave = 0) {
+  return layout(s).map((guides, i) => guides && shape(guides, i === pluck ? wave : 0))
+}
+
+// Start the press where the side of the collar first touches the relaxed
+// strand. Pulling reverses this motion independently for each affected cord.
+function contactOffset(guides: Guide[], i: number) {
+  const pin = guides[i]!
+  const a = guides[i - 1]!
+  const b = guides[i + 1]!
+  if (a.center === b.center) return { x: 0, y: 0 }
+  const { from, to } = tangent(a, b)
+  const dx = to.x - from.x
+  const dy = to.y - from.y
+  const length = Math.hypot(dx, dy)
+  const left = Math.hypot(a.center.x - pin.center.x, a.center.y - pin.center.y)
+  const right = Math.hypot(b.center.x - pin.center.x, b.center.y - pin.center.y)
+  const t = left / (left + right)
+  return {
+    x: from.x + dx * t + (dy * pin.radius) / length - pin.center.x,
+    y: from.y + dy * t - (dx * pin.radius) / length - pin.center.y,
+  }
+}
+
+export function pegMotion(held: State, free: State, hole: number) {
+  const loose = layout(free)
+  const obstacles = boardPins(free).filter((pin) => free.pegs[pin.hole])
+  const cords = layout(held).map((guides) => {
+    if (!guides) return
+    const i = guides.findIndex((g) => g.hole === hole)
+    if (i < 0) return { guides }
+    return { guides, i, offset: contactOffset(guides, i) }
+  })
+  return {
+    offsets: cords.map((c) => c?.offset),
+    paths(pressure: number, wave: number) {
+      return cords.map((cord, j) => {
+        if (!cord) return
+        const { guides, i, offset } = cord
+        if (pressure === 0) return shape(loose[j]!, offset ? wave : 0)
+        if (!offset || pressure === 1) return shape(guides, offset ? wave : 0)
+        const g = guides[i]!
+        const x = g.center.x + offset.x * (1 - pressure)
+        const y = g.center.y + offset.y * (1 - pressure)
+        // A released bend can meet another pin before it reaches the
+        // straight line. Hand over to the contracted path at contact.
+        // Allow for layered wraps on the neighbouring pins. Once the
+        // two tangent angles exceed 45 degrees the bend can fold over.
+        const tooClose = (p: Guide) =>
+          Math.hypot(p.center.x - x, p.center.y - y) <= Math.SQRT2 * Math.abs(p.radius - g.radius)
+        if (
+          tooClose(guides[i - 1]!) ||
+          tooClose(guides[i + 1]!) ||
+          obstacles.some(
+            (p) => Math.hypot(p.center.x - x, p.center.y - y) < p.radius + Math.abs(g.radius),
+          )
+        ) {
+          return shape(loose[j]!, 0)
+        }
+        const moving = guides.map((g) => ({ ...g }))
+        moving[i] = { ...g, center: { x, y } }
+        straighten(moving)
+        if (moving.some((b, index) => index > 0 && obstruction(moving[index - 1]!, b, obstacles))) {
+          return shape(loose[j]!, 0)
+        }
+        return shape(moving, 0)
+      })
+    },
+  }
 }

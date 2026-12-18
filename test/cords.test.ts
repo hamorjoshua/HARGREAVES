@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { holes, initial, simulateAction, wind, type State } from '../src/engine/index.ts'
 import { windNotch } from '../src/engine/geometry.ts'
-import { cordPaths, R } from '../src/ui/cords.ts'
+import { cordPaths, pegMotion, R } from '../src/ui/cords.ts'
 import { scale } from '../src/ui/art.ts'
 import { winding } from '../src/ui/winding.ts'
 
@@ -72,4 +72,34 @@ test('a pressed peg pushes the yarn to the far side and snapped strings disappea
   assert.ok(wraps(pressed, 4)[0]!.y < pin.y)
   const snapped = wind(s, 8).state
   assert.equal(cordPaths(snapped)[2], undefined)
+})
+
+test('a gold peg carries the pressed string from its relaxed line to the collar', () => {
+  const start = initial(41)
+  const free = wind(start, 4).state
+  const held = simulateAction(start, { type: 'peg', hole: 9, notches: 4 }).state
+  const motion = pegMotion(held, free, 9)
+  const arc = wraps(held, 1)[0]!
+  const pin = scale(holes[9]!, R)
+  assert.ok(Math.abs(Math.hypot(arc.x - pin.x, arc.y - (pin.y - 3)) - 11) < 1e-6)
+  assert.deepEqual(motion.paths(0, 0), cordPaths(free))
+  assert.deepEqual(motion.paths(1, 0), cordPaths(held))
+  const halfway = motion.paths(0.5, 0)
+  assert.notDeepEqual(halfway[1], cordPaths(held)[1])
+  assert.notDeepEqual(halfway[1], cordPaths(free)[1])
+  assert.deepEqual(halfway[0], cordPaths(free)[0])
+})
+
+test('pulling a shared gold peg releases both strands together', () => {
+  const start = simulateAction(initial(41), { type: 'peg', hole: 3, notches: 4 }).state
+  const held = wind(start, 3).state
+  const free = simulateAction(start, { type: 'pull', hole: 3, notches: 3 }).state
+  const motion = pegMotion(held, free, 3)
+  const halfway = motion.paths(0.5, 0)
+  for (const i of [4, 5]) {
+    assert.notDeepEqual(halfway[i], cordPaths(held)[i])
+    assert.notDeepEqual(halfway[i], cordPaths(free)[i])
+    assert.doesNotMatch(halfway[i]!.d, /NaN|Infinity/)
+  }
+  assert.deepEqual(motion.paths(0, 0), cordPaths(free))
 })
