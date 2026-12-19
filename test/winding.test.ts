@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { C, holes, initial, points, position, simulateAction, wind } from '../src/engine/index.ts'
-import { winding } from '../src/ui/winding.ts'
+import { playbackFrames, winding } from '../src/ui/winding.ts'
 
 test('the dial moves between notches and bends stay anchored at the contact angle', () => {
   const start = initial(41)
@@ -56,4 +56,48 @@ test('a drag plays every break once per forward crossing, including simultaneous
   assert.deepEqual(seen, [0, 3, 5])
   sample(5.3)
   assert.deepEqual(seen, [0, 3, 5, 0, 3, 5])
+})
+
+test('a tap winds continuously through every contact up to the first snap', () => {
+  const start = initial(41)
+  const { events } = wind(start, 11)
+  const frames = playbackFrames(start, events)
+  assert.deepEqual(frames.map((f) => f.event.type), ['turn', 'wind', 'snap', 'pop', 'wind'])
+  const first = frames[1]!
+  const drag = winding(start)
+  assert.equal(first.event.state.rotation, 8)
+  for (let step = 0; step < 240; step++) {
+    const tapped = first.sample!(step / 240)
+    const dragged = drag(step / 30)
+    assert.deepEqual(tapped.strings, dragged.strings)
+    assert.deepEqual(tapped.pegs, dragged.pegs)
+  }
+  assert.deepEqual(first.sample!(1), frames[2]!.previous)
+  const resumed = frames.at(-1)!
+  assert.deepEqual(resumed.sample!(0), frames[3]!.event.state)
+  assert.deepEqual(resumed.sample!(1), events.at(-1)!.state)
+})
+
+test('simultaneous snaps share one pause and each popped peg is resolved', () => {
+  const start = initial(22)
+  const { events, state } = wind(start, 5)
+  const frames = playbackFrames(start, events)
+  const breaks = frames.filter((f) => f.breaks)
+  assert.equal(breaks.length, 1)
+  assert.deepEqual(breaks[0]!.breaks, events.filter((e) => e.type === 'snap'))
+  assert.equal(breaks[0]!.breaks!.length, 3)
+  assert.equal(frames.filter((f) => f.event.type === 'pop').length, 3)
+  assert.deepEqual(frames.at(-1)!.event.state, state)
+})
+
+test('pulling a wooden peg plays all releases and new catches together', () => {
+  const start = initial(41)
+  const stage = wind(start, 7)
+  const result = simulateAction(start, { type: 'pull', notches: 7, hole: 6 })
+  const events = result.events.slice(stage.events.length)
+  assert.ok(events.some((e) => e.type === 'release') && events.some((e) => e.type === 'catch'))
+  const frames = playbackFrames(stage.state, events)
+  assert.equal(frames.length, 1)
+  assert.ok(frames[0]!.lifting)
+  assert.deepEqual(frames[0]!.event.state, events.at(-1)!.state)
 })

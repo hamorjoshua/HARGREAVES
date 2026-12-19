@@ -2,7 +2,7 @@ import { Session } from './session.ts'
 import { cordPaths, pegMotion, R } from './cords.ts'
 import { goldPeg, woodPeg, strayPin, pegDefs, placesPeg, placement, removal } from './pegs.ts'
 import { snapEffect } from './snap.ts'
-import { cost, winding } from './winding.ts'
+import { cost, playbackFrames, winding } from './winding.ts'
 import {
   each,
   sprite,
@@ -77,7 +77,16 @@ const game = new Session({
   },
   experiments: { LINK_PAYMENT: 'Draw +1 per bend on a peg you placed' },
 })
-const base = sprite('board-pillow', 640)
+// Keep the large illustrations outside the redrawn SVG. The browser can
+// rotate the wheel as a single cached layer while the yarn changes.
+const board = document.getElementById('board')!
+board.innerHTML =
+  `<div class="bed">${picture('board-pillow', 640)}${picture('ring-wheel', 640, 'wheel')}</div>` +
+  '<div id="pieces"></div>'
+const wheel = board.querySelector<HTMLImageElement>('.wheel')!
+function rotateWheel(rotation: number) {
+  wheel.style.transform = `rotate(${rotation * 30}deg)`
+}
 
 function pegAt(s: State, i: number, event?: Event) {
   if (s.playerPegs[i]) return goldPeg
@@ -93,8 +102,10 @@ function pegAt(s: State, i: number, event?: Event) {
   return knot ? strayPin : woodPeg
 }
 
-function render(event?: Event, peek = 0, moving?: State) {
-  const forecast = peek && game.preview !== 'off' ? wind(game.state, peek) : undefined
+type PlaybackEvent = Event & { breakCount?: number }
+
+function render(event?: PlaybackEvent, peek = 0, moving?: State) {
+  const forecast = !event && peek && game.preview !== 'off' ? wind(game.state, peek) : undefined
   const full = forecast && game.preview === 'full'
   const totals = event?.state ?? (full ? forecast.state : (stage?.state ?? game.state))
   const s = moving ?? forecast?.state ?? totals
@@ -103,7 +114,7 @@ function render(event?: Event, peek = 0, moving?: State) {
   const rotation = moving ? game.state.rotation + peek : s.rotation
   const active = !event && !peek && !moving && !isTerminal(game.state)
   const catches = forecast?.events.filter((e) => e.type === 'catch').map((e) => e.string) ?? []
-  const wheel = `<g transform="rotate(${rotation * 30})">${sprite('ring-wheel', 640)}</g>`
+  rotateWheel(s.rotation)
   const paths = cordPaths(s)
   const strings = s.strings
     .map((c, i) => {
@@ -117,8 +128,8 @@ function render(event?: Event, peek = 0, moving?: State) {
       return (
         `<g fill="none" style="--base:${width}px">` +
         `<defs><path id="cord${i}" d="${paths[i]!.d}" pathLength="75"/></defs>` +
-        `<g class="yarn" style="${yarnStyle(s, i)}">` +
-        `<use ${ref} class="shadow" stroke="#28190d" transform="translate(0 2)" filter="url(#soft)"/>` +
+        `<g class="yarn" style="${yarnStyle(tension(s, c))}">` +
+        `<use ${ref} class="shadow" stroke="#28190d" transform="translate(0 2)"/>` +
         `<use ${ref} stroke="${dyes[i]}"/>` +
         `<use ${ref} class="ply" stroke="#ffe6af" stroke-dasharray=".32 .68" stroke-opacity=".45"/>` +
         `<use ${ref} class="sheen" stroke="#fff5dc" transform="translate(0 -1)"/>` +
@@ -140,9 +151,10 @@ function render(event?: Event, peek = 0, moving?: State) {
         const used = s.strings.some((c) => c.intact && c.bends.some((b) => b.hole === i))
         const movingPeg =
           event?.hole === i && (placesPeg(event) || event.type === 'pull' || event.type === 'pop')
-        if ((enabled || used) && !movingPeg) {
+        if ((enabled || used || moving) && !movingPeg) {
           const ring = enabled ? sprite('hole-target', 49) : sprite('ring-selected', ringSize)
-          underlays += group(scale(p, R), ring)
+          const highlight = moving ? `data-wrap="${i}" display="${used ? 'inline' : 'none'}"` : ''
+          underlays += group(scale(p, R), ring, highlight)
         }
         underlays += group(scale(p, R), sprite('socket', 23) + `<g id="shaft-${i}">${shaft}</g>`)
         piece = `<g id="head-${i}">${head}</g>`
@@ -213,10 +225,6 @@ function render(event?: Event, peek = 0, moving?: State) {
   game.display(
     svg(
       `<defs><filter id="soft" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="1.5"/></filter>${pegDefs}${tieDefs}</defs>` +
-        base +
-        '<g id="wheel">' +
-        wheel +
-        '</g>' +
         underlays +
         '<g id="strings">' +
         strings +
@@ -324,16 +332,14 @@ function controls(s: State) {
     'cw',
   )
 }
-function eventTitle(e: Event) {
+function eventTitle(e: PlaybackEvent) {
   switch (e.type) {
     case 'snap':
-      return 'A string snapped'
+      return e.breakCount && e.breakCount > 1
+        ? e.breakCount + ' strings snapped'
+        : 'A string snapped'
     case 'pop':
       return 'Peg popped'
-    case 'catch':
-      return 'String caught'
-    case 'release':
-      return 'String released'
     case 'draw':
       return 'Draw · +' + e.points
     case 'wind':
@@ -347,42 +353,62 @@ function eventTitle(e: Event) {
 function stringLengths(s: State) {
   return s.strings.map((c) => (c.intact ? length(s, c).toFixed(2) : '×')).join(' · ')
 }
-function yarnStyle(s: State, i: number) {
-  const ratio = tension(s, s.strings[i]!)
+function yarnStyle(ratio: number) {
   return `--tension:${ratio};--pulse:${ratio > 0.8 ? 'taut' : 'none'}`
 }
 function badges(s: State, paths: ReturnType<typeof cordPaths>) {
   return paths
-    .map((path, i) =>
-      path && tension(s, s.strings[i]!) >= C.TIGHT_AT - C.EPS
-        ? group(path.badge, sprite('badge-x2', 54, 0, 0, 34))
-        : '',
-    )
+    .map((path, i) => {
+      if (!path) return ''
+      const visible = tension(s, s.strings[i]!) >= C.TIGHT_AT - C.EPS
+      return group(path.badge, sprite('badge-x2', 54, 0, 0, 34), visible ? '' : 'display="none"')
+    })
     .join('')
 }
 // Both direct manipulation and tap playback use the same positioning.
 function wheelMotion(baseRotation: number) {
   const dial = document.querySelector('#dial')!
-  const wheel = document.querySelector('#wheel')!
   const faces = dial.querySelectorAll('.face')
   const lines = document.querySelectorAll('#strings path')
   const yarn = document.querySelectorAll('#strings .yarn')
-  const tags = document.querySelector('#badges')!
+  const tags = document.querySelectorAll('#badges > g')
+  const highlights = document.querySelectorAll<SVGGElement>('[data-wrap]')
   const lengths = document.querySelector('.lengths')
+  let lastRotation = baseRotation
+  let lastStrings: State['strings'] | undefined
   return (s: State, paths = cordPaths(s)) => {
     if (!dial.isConnected) return false
-    const degrees = (s.rotation - baseRotation) * 30
-    for (const effect of snaps.values()) effect.rotate(s.rotation)
-    dial.setAttribute('transform', `rotate(${degrees})`)
-    wheel.setAttribute('transform', `rotate(${degrees})`)
-    faces.forEach((face) => face.setAttribute('transform', `rotate(${-degrees})`))
+    if (s.rotation !== lastRotation) {
+      const degrees = (s.rotation - baseRotation) * 30
+      for (const effect of snaps.values()) effect.rotate(s.rotation)
+      dial.setAttribute('transform', `rotate(${degrees})`)
+      rotateWheel(s.rotation)
+      faces.forEach((face) => face.setAttribute('transform', `rotate(${-degrees})`))
+      lastRotation = s.rotation
+    }
+    if (lastStrings !== s.strings) {
+      highlights.forEach((ring) => {
+        const hole = Number(ring.dataset.wrap)
+        const used = s.strings.some((c) => c.intact && c.bends.some((b) => b.hole === hole))
+        ring.setAttribute('display', used ? 'inline' : 'none')
+      })
+      lastStrings = s.strings
+    }
     let j = 0
     paths.forEach((path, i) => {
       if (!path) return
-      lines[j]!.setAttribute('d', path.d)
-      yarn[j++]!.setAttribute('style', yarnStyle(s, i))
+      const line = lines[j]!
+      const strand = yarn[j]!
+      const tag = tags[j++]!
+      if (line.getAttribute('d') !== path.d) line.setAttribute('d', path.d)
+      const ratio = tension(s, s.strings[i]!)
+      const style = yarnStyle(ratio)
+      if (strand.getAttribute('style') !== style) strand.setAttribute('style', style)
+      if (ratio >= C.TIGHT_AT - C.EPS) {
+        tag.removeAttribute('display')
+        tag.setAttribute('transform', `translate(${path.badge.x},${path.badge.y})`)
+      } else if (!tag.hasAttribute('display')) tag.setAttribute('display', 'none')
     })
-    tags.innerHTML = badges(s, paths)
     if (lengths) lengths.textContent = stringLengths(s)
     return true
   }
@@ -414,23 +440,6 @@ function snap(previous: State, e: Event) {
   })
 }
 
-function sweep(previous: State, next: State, ms: number) {
-  const move = wheelMotion(next.rotation)
-  animate(ms, (f) => {
-    const rotation = previous.rotation + (next.rotation - previous.rotation) * f
-    return move({ ...(f === 1 ? next : previous), rotation })
-  })
-}
-
-function pluck(s: State, string: number, ms: number) {
-  const move = wheelMotion(s.rotation)
-  const tight = tension(s, s.strings[string]!)
-  animate(ms, (f) => {
-    const wave = Math.sin(f * Math.PI * (5 + 3 * tight)) * (1 - f) ** 3
-    return move(s, cordPaths(s, string, wave))
-  })
-}
-
 function movePeg(previous: State, e: Event, ms: number) {
   const placing = placesPeg(e)
   const held = placing ? e.state : previous
@@ -457,55 +466,36 @@ function movePeg(previous: State, e: Event, ms: number) {
   })
 }
 
-// The engine reports releases one string at a time. Animate a gold peg
-// leaving the board and all of its strands recoiling in the same frame.
-function playbackFrames(start: State, events: Event[]) {
-  const frames = []
-  for (let i = 0; i < events.length; i++) {
-    const previous = events[i - 1]?.state ?? start
-    const event = events[i]!
-    const lifting =
-      (event.type === 'pull' || event.type === 'pop') && previous.playerPegs[event.hole!]
-    while (lifting && events[i + 1]?.state.rotation === event.state.rotation) {
-      const next = events[i + 1]!
-      if (next.type !== 'release' && next.type !== 'catch') break
-      i++
-    }
-    frames.push({ previous, event: { ...event, state: events[i]!.state }, lifting })
-  }
-  return frames
+const pauses: Partial<Record<Event['type'], number>> = {
+  pop: 180,
+  knot: 250,
+  draw: 220,
+  slack: 180,
 }
 
 async function playback(events: Event[]) {
   const start = events[0]?.type === 'turn' ? game.state : stage!.state
-  await game.play(playbackFrames(start, events), ({ previous, event: e, lifting }) => {
+  await game.play(playbackFrames(start, events), (frame) => {
+    const { previous, event: e, lifting, sample, breaks } = frame
+    if (sample) {
+      // Time the turn by distance, easing out at the gate.
+      const ms = 120 + 70 * (e.state.rotation - previous.rotation)
+      const move = movingWheel(e)
+      animate(ms, (f) => move(sample(f * (1.3 - 0.3 * f))))
+      return ms
+    }
+    if (breaks) {
+      render({ ...e, breakCount: breaks.length })
+      for (const broken of breaks) snap(previous, broken)
+      return snapDuration
+    }
     if (placesPeg(e) || lifting) {
-      const ms = e.type === 'pop' ? 270 : e.type === 'knot' ? 360 : 380
+      const ms = e.type === 'pop' ? 230 : 300
       movePeg(previous, e, ms)
       return ms
     }
-    const rotating = e.state.rotation > previous.rotation
-    const released = !rotating && e.type === 'release' && !e.state.pegs[e.hole!]
-    const ms =
-      (
-        {
-          wind: 146,
-          catch: 95,
-          release: released ? 280 : 90,
-          snap: snapDuration,
-          pop: 270,
-          knot: 360,
-          draw: 300,
-          pull: 200,
-          slack: 250,
-        } as Record<string, number>
-      )[e.type] ?? 0
-    if (ms) {
-      render(e)
-      if (e.type === 'snap') snap(previous, e)
-      else if (rotating) sweep(previous, e.state, ms)
-      else if (e.string != null && released) pluck(e.state, e.string, ms)
-    }
+    const ms = pauses[e.type] ?? 0
+    if (ms) render(e)
     return ms
   })
   // A tap can skip the rest of a snap before its final animation frame.
@@ -540,23 +530,32 @@ function key(k: string) {
 function hold(k: string, show: boolean) {
   if (!gesture?.drag && !stage) render(undefined, show ? Number(k.split('-')[1]) : 0)
 }
-function beginDrag(start: State) {
-  const sample = winding(start, game.motion ? snap : undefined)
-  let last: State | undefined
+// Catches change the yarn and highlights in place. Only rebuild the
+// controls at a new notch or when a snap changes which pieces exist.
+function movingWheel(event?: Event) {
+  let field: Element | undefined
+  let snapCount = -1
   let move: ReturnType<typeof wheelMotion> | undefined
   let notch = -1
-  return (offset: number) => {
-    const s = sample(offset)
-    const n = Math.round(offset)
-    // Rebuild targets and peg highlights only at a new notch or engine
-    // event. Between them just move the existing SVG elements.
-    if (n === notch && s.strings === last?.strings && move?.(s)) return
-    render(undefined, n, s)
-    move = wheelMotion(start.rotation + n)
-    move(s)
-    notch = n
-    last = s
+  return (s: State) => {
+    const n = Math.round(s.rotation - game.state.rotation)
+    // A skip or the next playback event may have replaced the board
+    // before the last scheduled animation frame ran.
+    if (event && field && !field.isConnected) return false
+    if (n !== notch || s.snaps !== snapCount || !move || !field?.isConnected) {
+      render(event && { ...event, state: s }, n, s)
+      field = document.getElementById('field')!
+      move = wheelMotion(game.state.rotation + n)
+      notch = n
+      snapCount = s.snaps
+    }
+    return move(s)
   }
+}
+function beginDrag(start: State) {
+  const sample = winding(start, game.motion ? snap : undefined)
+  const move = movingWheel()
+  return (offset: number) => move(sample(offset))
 }
 type Gesture = {
   id: number
@@ -568,7 +567,6 @@ type Gesture = {
   frame?: number
 }
 let gesture: Gesture | undefined
-const board = document.getElementById('board')!
 // A quick drag can otherwise be interpreted as a fling and suppress the
 // next tap on an action button. Leave taps and holds alone.
 board.addEventListener(
@@ -623,7 +621,7 @@ async function settle(g: Gesture) {
   if (Math.abs(distance) > 0.01) {
     // Follow the same reversible sweep through any last catch or snap.
     await game.play([g], () => {
-      const ms = 70 + 160 * Math.abs(distance)
+      const ms = 45 + 105 * Math.abs(distance)
       animate(ms, (f) => {
         if (gesture !== g || !game.playing) return false
         g.drag!(n + distance * (1 - f) ** 3)
