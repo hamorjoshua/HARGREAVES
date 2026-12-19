@@ -1,5 +1,7 @@
 import { Session } from './session.ts'
 import { cordPaths, pegMotion, R } from './cords.ts'
+import { goldPeg, woodPeg, strayPin, pegDefs, placesPeg, placement, removal } from './pegs.ts'
+import { snapEffect } from './snap.ts'
 import { cost, winding } from './winding.ts'
 import {
   each,
@@ -7,6 +9,9 @@ import {
   group,
   scale,
   mark,
+  dyes,
+  tieDefs,
+  cordTies,
   radial,
   target,
   svg,
@@ -73,31 +78,6 @@ const game = new Session({
   experiments: { LINK_PAYMENT: 'Draw +1 per bend on a peg you placed' },
 })
 const base = sprite('board-pillow', 640)
-// The socket lip hides the tip. The shaft sits behind the yarn and the
-// overhanging head sits in front of it, both cut from the same illustration.
-const pegDefs = `
-  ${sprite('peg-bone', 45, 0, -5, 45, 'id="gold-peg"')}
-  ${sprite('peg-wood', 36, 0, -5, 36, 'id="wood-peg"')}
-  <clipPath id="socket-mouth">
-    <rect x="-24" y="-60" width="48" height="60"/>
-    <ellipse rx="7" ry="6"/>
-  </clipPath>
-  <clipPath id="gold-head"><rect x="-24" y="-28" width="48" height="23"/></clipPath>
-  <clipPath id="wood-head"><rect x="-24" y="-28" width="48" height="28"/></clipPath>`
-function pegLayers(material: 'gold' | 'wood') {
-  return {
-    ringSize: material === 'gold' ? 28 : 30,
-    shaft: `
-      <ellipse cx="4" cy="1" rx="10" ry="6" fill="#301606" opacity=".38" filter="url(#soft)"/>
-      <g clip-path="url(#socket-mouth)"><use class="shaft" href="#${material}-peg"/></g>`,
-    head: `
-      <ellipse cx="1" cy="-10" rx="10" ry="5" fill="#301606" opacity=".35" filter="url(#soft)"/>
-      <use href="#${material}-peg" clip-path="url(#${material}-head)"/>`,
-  }
-}
-const goldPeg = pegLayers('gold')
-const woodPeg = pegLayers('wood')
-const strayPin = { ringSize: 34, shaft: '', head: sprite('peg-knot', 37) }
 
 function pegAt(s: State, i: number, event?: Event) {
   if (s.playerPegs[i]) return goldPeg
@@ -113,7 +93,6 @@ function pegAt(s: State, i: number, event?: Event) {
   return knot ? strayPin : woodPeg
 }
 
-const dyes = ['#2B4C6F', '#A83832', '#C9962E', '#36726D', '#684366', '#7D6E57']
 function render(event?: Event, peek = 0, moving?: State) {
   const forecast = peek && game.preview !== 'off' ? wind(game.state, peek) : undefined
   const full = forecast && game.preview === 'full'
@@ -159,14 +138,13 @@ function render(event?: Event, peek = 0, moving?: State) {
         const { shaft, head, ringSize } = pegAt(s, i, event)
         // Keep the removal target behind the yarn so the wrap stays visible.
         const used = s.strings.some((c) => c.intact && c.bends.some((b) => b.hole === i))
-        const movingPeg = event?.hole === i && ['peg', 'pull', 'pop'].includes(event.type)
+        const movingPeg =
+          event?.hole === i && (placesPeg(event) || event.type === 'pull' || event.type === 'pop')
         if ((enabled || used) && !movingPeg) {
           const ring = enabled ? sprite('hole-target', 49) : sprite('ring-selected', ringSize)
           underlays += group(scale(p, R), ring)
         }
-        if (shaft) {
-          underlays += group(scale(p, R), sprite('socket', 23) + `<g id="shaft-${i}">${shaft}</g>`)
-        }
+        underlays += group(scale(p, R), sprite('socket', 23) + `<g id="shaft-${i}">${shaft}</g>`)
         piece = `<g id="head-${i}">${head}</g>`
       }
       return target(
@@ -188,28 +166,26 @@ function render(event?: Event, peek = 0, moving?: State) {
     const word = words[i % 4]!
     const chosen = !moving && selected === n && n !== 0
     const top = pos === 0
-    const intact = s.strings.find((c) => c.a === i || c.b === i)!.intact
+    const string = s.strings.findIndex((c) => c.a === i || c.b === i)
+    const intact = s.strings[string]!.intact
     const angle = pos * 30
-    const faded = !intact && i % 4 === 3
+    const frayed = `var(--fray-${string}, 1)`
+    const opacity = !intact && i % 4 === 3 ? `calc(1 - .55 * ${frayed})` : 1
     return target(
       radial(angle, R),
       active && !stage && !top ? 'notch-' + n : '',
       word + ' · ' + n + (n === 1 ? ' notch · ' : ' notches · ') + cost(n) + ' effort',
-      (chosen || top ? sprite('ring-target', 87) : '') +
-        `<g class="face" opacity="${faded ? 0.45 : 1}">${mark(word, 69, 0, 0, top || chosen ? '-active' : '')}</g>` +
-        group(
-          radial(angle + 180, 36),
-          intact
-            ? sprite('socket', 14)
-            : `<g transform="rotate(${angle})">${sprite('fray', 37)}</g>`,
-        ),
-      36,
+      (chosen || top ? sprite('ring-target', 93) : '') +
+        `<g class="face" style="opacity:${opacity}">${mark(word, 69, 0, 0, top || chosen ? '-active' : '')}</g>` +
+        (intact
+          ? ''
+          : group(
+              radial(angle + 180, 36),
+              `<g style="opacity:${frayed}" transform="rotate(${angle})">${sprite('fray', 37)}</g>`,
+            )),
+      40,
     )
   })
-  const snap =
-    event?.type === 'snap' && event.hole != null
-      ? group(scale(holes[event.hole]!, R), sprite('fray', 56))
-      : ''
   const n = moving ? peek : peek || selected
   const countdown = !stray
     ? ''
@@ -236,7 +212,7 @@ function render(event?: Event, peek = 0, moving?: State) {
     `<div class="store"><span>Draw <b>${totals.drawn}</b></span><span>Effort <b>${totals.effort}</b></span><span class="row">Slack <b>${totals.slack}</b><span class="spools">${each(C.SLACK_USES, (i) => picture(i < totals.slack ? 'spool-slack' : 'spool-empty', 18))}</span></span></div>`
   game.display(
     svg(
-      `<defs><filter id="soft" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="1.5"/></filter>${pegDefs}</defs>` +
+      `<defs><filter id="soft" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="1.5"/></filter>${pegDefs}${tieDefs}</defs>` +
         base +
         '<g id="wheel">' +
         wheel +
@@ -249,11 +225,11 @@ function render(event?: Event, peek = 0, moving?: State) {
         '<g id="dial">' +
         ring +
         '</g>' +
+        paths.map((path, i) => path && cordTies(i)).join('') +
         '<g id="badges">' +
         badges(s, paths) +
         '</g>' +
-        `<g class="gate"><path d="M-42 -288Q0 -322 42 -288" stroke="#592918" stroke-width="11" stroke-linecap="round" fill="none"/><path d="M-42 -288Q0 -322 42 -288" stroke="#e2a84e" stroke-width="5" stroke-linecap="round" fill="none"/><path d="M-14 -307H14L0 -286Z" stroke="#fff0c9" stroke-linejoin="round" stroke-width="3" fill="#a83423"/></g>` +
-        snap,
+        `<g class="gate"><path d="M-42 -288Q0 -322 42 -288" stroke="#592918" stroke-width="11" stroke-linecap="round" fill="none"/><path d="M-42 -288Q0 -322 42 -288" stroke="#e2a84e" stroke-width="5" stroke-linecap="round" fill="none"/><path d="M-14 -307H14L0 -286Z" stroke="#fff0c9" stroke-linejoin="round" stroke-width="3" fill="#a83423"/></g>`,
     ),
     below,
     details,
@@ -277,6 +253,12 @@ function render(event?: Event, peek = 0, moving?: State) {
           )
         : controls(s),
   )
+  // Keep a live snap through drag redraws and settling. Reversing the
+  // wheel restores the whole string and drops its temporary halves.
+  for (const [i, effect] of snaps) {
+    if ((moving || (!event && stage)) && !s.strings[i]!.intact) effect.mount(s.rotation)
+    else snaps.delete(i)
+  }
 }
 function notches(n: number) {
   return (
@@ -390,6 +372,7 @@ function wheelMotion(baseRotation: number) {
   return (s: State, paths = cordPaths(s)) => {
     if (!dial.isConnected) return false
     const degrees = (s.rotation - baseRotation) * 30
+    for (const effect of snaps.values()) effect.rotate(s.rotation)
     dial.setAttribute('transform', `rotate(${degrees})`)
     wheel.setAttribute('transform', `rotate(${degrees})`)
     faces.forEach((face) => face.setAttribute('transform', `rotate(${-degrees})`))
@@ -415,6 +398,22 @@ function animate(ms: number, update: (fraction: number) => boolean) {
   frame(start)
 }
 
+const snaps = new Map<number, ReturnType<typeof snapEffect>>()
+const snapDuration = 440
+
+function snap(previous: State, e: Event) {
+  const i = e.string!
+  const effect = snapEffect(previous, i, e.hole!)
+  snaps.set(i, effect)
+  effect.mount(previous.rotation)
+  animate(snapDuration, (f) => {
+    if (snaps.get(i) !== effect) return false
+    effect.update(f)
+    if (f === 1) snaps.delete(i)
+    return true
+  })
+}
+
 function sweep(previous: State, next: State, ms: number) {
   const move = wheelMotion(next.rotation)
   animate(ms, (f) => {
@@ -433,7 +432,7 @@ function pluck(s: State, string: number, ms: number) {
 }
 
 function movePeg(previous: State, e: Event, ms: number) {
-  const placing = e.type === 'peg'
+  const placing = placesPeg(e)
   const held = placing ? e.state : previous
   const free = placing ? previous : e.state
   const hole = e.hole!
@@ -447,21 +446,13 @@ function movePeg(previous: State, e: Event, ms: number) {
   const move = wheelMotion(held.rotation)
   animate(ms, (f) => {
     if (!base.isConnected) return false
-    // Lift clear of the socket before letting the taut spans recoil together.
-    const lift = placing ? Math.max(0, 1 - f / 0.5) : Math.min(1, f / 0.4)
-    const recoil = Math.min(1, Math.max(0, (f - 0.3) / 0.2))
-    const pressure = placing ? 1 - lift ** 2 : (1 - recoil) ** 2
-    const x = (offset?.x ?? 0) * (1 - pressure)
-    const y = (offset?.y ?? 0) * (1 - pressure)
+    const { x, y, lift, pressure, opacity, wave } = placing ? placement(f, offset) : removal(f)
     base.setAttribute('transform', `translate(${x} ${y})`)
     stem.setAttribute('transform', `translate(0 ${-18 * lift})`)
     cap.setAttribute('transform', `translate(${x} ${y - 18 * lift})`)
-    const opacity = String(Math.min(1, (1 - lift) * 4))
-    base.setAttribute('opacity', opacity)
-    cap.setAttribute('opacity', opacity)
+    base.setAttribute('opacity', String(opacity))
+    cap.setAttribute('opacity', String(opacity))
     fray?.setAttribute('opacity', String(lift))
-    const t = Math.max(0, 2 * f - 1)
-    const wave = Math.sin(t * Math.PI * 4) * (1 - t) ** 2
     return move(pressure === 0 ? free : held, motion.paths(pressure, wave))
   })
 }
@@ -488,8 +479,8 @@ function playbackFrames(start: State, events: Event[]) {
 async function playback(events: Event[]) {
   const start = events[0]?.type === 'turn' ? game.state : stage!.state
   await game.play(playbackFrames(start, events), ({ previous, event: e, lifting }) => {
-    if (e.type === 'peg' || lifting) {
-      const ms = e.type === 'pop' ? 270 : 380
+    if (placesPeg(e) || lifting) {
+      const ms = e.type === 'pop' ? 270 : e.type === 'knot' ? 360 : 380
       movePeg(previous, e, ms)
       return ms
     }
@@ -501,7 +492,7 @@ async function playback(events: Event[]) {
           wind: 146,
           catch: 95,
           release: released ? 280 : 90,
-          snap: 440,
+          snap: snapDuration,
           pop: 270,
           knot: 360,
           draw: 300,
@@ -511,11 +502,14 @@ async function playback(events: Event[]) {
       )[e.type] ?? 0
     if (ms) {
       render(e)
-      if (rotating) sweep(previous, e.state, ms)
+      if (e.type === 'snap') snap(previous, e)
+      else if (rotating) sweep(previous, e.state, ms)
       else if (e.string != null && released) pluck(e.state, e.string, ms)
     }
     return ms
   })
+  // A tap can skip the rest of a snap before its final animation frame.
+  snaps.clear()
 }
 async function turn(n: number, dragged = false) {
   stage = wind(game.state, n)
@@ -547,7 +541,7 @@ function hold(k: string, show: boolean) {
   if (!gesture?.drag && !stage) render(undefined, show ? Number(k.split('-')[1]) : 0)
 }
 function beginDrag(start: State) {
-  const sample = winding(start)
+  const sample = winding(start, game.motion ? snap : undefined)
   let last: State | undefined
   let move: ReturnType<typeof wheelMotion> | undefined
   let notch = -1
@@ -638,6 +632,8 @@ async function settle(g: Gesture) {
       return ms
     })
   }
+  // Even a sub-pixel final step can land exactly on a break.
+  g.drag!(n)
   gesture = undefined
   if (n) void turn(n, true)
   else render()

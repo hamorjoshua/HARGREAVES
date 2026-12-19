@@ -34,6 +34,46 @@ export function sprite(id: string, size: number, x = 0, y = 0, height = size, ex
 export function mark(name: string, size: number, x = 0, y = 0, variant = '') {
   return sprite(glyphs[name]! + variant, size, x, y)
 }
+
+export const dyes = ['#2B4C6F', '#A83832', '#C9962E', '#36726D', '#684366', '#7D6E57']
+
+// Both ends use the same knot. SVG turns it toward the first or last
+// span, including while a peg moves or the wheel is between notches.
+const tieArt = `
+  <g id="tie" transform="rotate(90)" fill="none">
+    <circle r="34" stroke="#291606" stroke-opacity=".85" stroke-width="7"/>
+    <circle r="34" stroke="currentColor" stroke-width="5"/>
+    <circle r="34" stroke="#ffe6af" stroke-opacity=".45" stroke-width="3" stroke-dasharray="1.6 3.74"/>
+    <circle r="32.8" stroke="#fff5dc" stroke-opacity=".36" stroke-width="1"/>
+    <g stroke-linecap="round" stroke-linejoin="round">
+      <path d="M-6 34C6 34 6 44 13 43" stroke="#291606" stroke-width="6"/>
+      <path d="M-6 34C6 34 6 44 13 43" stroke="currentColor" stroke-width="4.5"/>
+      <path d="M4 36Q8 42 13 42" stroke="#ffe6af" stroke-opacity=".6" stroke-width="1.3" stroke-dasharray="2 2"/>
+      <path d="M0 34V44" stroke="currentColor" stroke-width="6"/>
+      <path d="M-5 33Q-1 41 5 39" stroke="#291606" stroke-width="7"/>
+      <path d="M-5 33Q-1 41 5 39" stroke="currentColor" stroke-width="5"/>
+      <path d="M-4 32Q0 39 5 38" stroke="#fff5dc" stroke-width="1.5" opacity=".5"/>
+      <path d="M-4 40Q3 40 5 33" stroke="#291606" stroke-width="7"/>
+      <path d="M-4 40Q3 40 5 33" stroke="currentColor" stroke-width="5"/>
+      <path d="M-4 39Q2 39 4 33" stroke="#fff5dc" stroke-width="1.5" opacity=".55"/>
+    </g>
+  </g>`
+export const tieDefs =
+  tieArt +
+  dyes
+    .map(
+      (dye, i) => `<marker id="tie${i}" markerUnits="userSpaceOnUse" orient="auto-start-reverse"
+        markerWidth="96" markerHeight="96" viewBox="-48 -48 96 96">
+        <use href="#tie" color="${dye}"/>
+      </marker>`,
+    )
+    .join('')
+
+// Reuse the live path above the dial, painting only its two markers.
+export function cordTies(i: number) {
+  return `<use href="#cord${i}" fill="none" marker-start="url(#tie${i})" marker-end="url(#tie${i})"/>`
+}
+
 export type Point = { x: number; y: number }
 export const radial = (angle: number, r: number) => ({
   x: r * Math.sin((angle * Math.PI) / 180),
