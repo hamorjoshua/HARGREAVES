@@ -198,8 +198,11 @@ export class Session {
     this.state = next
     this.finish()
   }
+  get motion() {
+    return this.prefs.speed !== 2 && !matchMedia('(prefers-reduced-motion: reduce)').matches
+  }
   async play<E>(events: E[], show: (e: E) => number) {
-    if (this.prefs.speed === 2 || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    if (!this.motion) return
     this.playing = true
     let skipped = false
     for (const event of events) {

@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { holes, initial, simulateAction, wind, type State } from '../src/engine/index.ts'
+import { holes, initial, position, simulateAction, wind, type State } from '../src/engine/index.ts'
 import { windNotch } from '../src/engine/geometry.ts'
-import { cordPaths, pegMotion, R } from '../src/ui/cords.ts'
-import { scale } from '../src/ui/art.ts'
+import { cordPaths, pegMotion, R, snapPaths } from '../src/ui/cords.ts'
+import { scale, xy } from '../src/ui/art.ts'
 import { winding } from '../src/ui/winding.ts'
 
 // Read the end of each straight span and the circular arc that follows it.
@@ -15,6 +15,22 @@ function wraps(s: State, string: number) {
     return { x: x!, y: y!, radius: radius!, large, sweep }
   })
 }
+
+test('both knot markers stay centered on their icons through winding and snaps', () => {
+  const sample = winding(initial(41))
+  for (const offset of [0, 0.7, 6, 8, 7.9]) {
+    const s = sample(offset)
+    const paths = cordPaths(s)
+    const icon = (i: number) => xy(scale(position(i, s.rotation), R))
+    s.strings.forEach(({ a, b, intact }, i) => {
+      // The live path endpoints are the origins of the SVG markers.
+      const path = paths[i]
+      if (!intact) return assert.equal(path, undefined)
+      assert.ok(path?.d.startsWith('M' + icon(a)))
+      assert.ok(path?.d.endsWith(icon(b)))
+    })
+  }
+})
 
 test('simultaneous collinear catches wrap opposite sides, even at zero turn angle', () => {
   const s = initial(1)
@@ -103,4 +119,24 @@ test('pulling a shared gold peg releases both strands together', () => {
     assert.doesNotMatch(halfway[i]!.d, /NaN|Infinity/)
   }
   assert.deepEqual(motion.paths(0, 0), cordPaths(free))
+})
+
+test('a snap splits the wrapped path at the peg and keeps each half tied to its icon', () => {
+  const { events } = wind(initial(41), 8)
+  const i = events.findIndex((e) => e.type === 'snap')
+  const before = events[i - 1]!.state
+  const { string, hole } = events[i]!
+  const cord = before.strings[string!]!
+  const original = cordPaths(before)[string!]!.d
+  const halves = snapPaths(before, string!, hole!)
+  assert.ok(original.startsWith(halves[0]!))
+  assert.equal(halves.join('').match(/A/g)?.length, 2, 'the two earlier wraps remain')
+  const pin = scale(holes[hole!]!, R)
+  for (const [side, icon] of [cord.a, cord.b].entries()) {
+    const path = halves[side]!
+    assert.ok(path.startsWith('M' + xy(scale(position(icon, before.rotation), R))))
+    const [x, y] = path.split('L').at(-1)!.split(',').map(Number)
+    assert.ok(Math.abs(Math.hypot(x! - pin.x, y! - pin.y) - 16) < 1e-6)
+    assert.equal(x! < pin.x, side === 0)
+  }
 })

@@ -200,6 +200,19 @@ export function cordPaths(s: State, pluck?: number, wave = 0) {
   return layout(s).map((guides, i) => guides && shape(guides, i === pluck ? wave : 0))
 }
 
+// Let go of the wrap at the break. Trace each half from its icon to its
+// last contact with that peg, keeping the other wraps exactly as drawn.
+export function snapPaths(s: State, string: number, hole: number) {
+  let guides = layout(s)[string]!
+  // A neighbouring strand can lift the yarn clear of a visual support.
+  if (!guides.some((g) => g.hole === hole)) {
+    guides = route(s, s.strings[string]!, boardPins(s))
+  }
+  const cut = guides.findIndex((g) => g.hole === hole)
+  const back = guides.slice(cut).reverse().map((g) => ({ ...g, radius: -g.radius }))
+  return [shape(guides.slice(0, cut + 1), 0).d, shape(back, 0).d]
+}
+
 // Start the press where the side of the collar first touches the relaxed
 // strand. Pulling reverses this motion independently for each affected cord.
 function contactOffset(guides: Guide[], i: number) {
