@@ -56,7 +56,7 @@ const guide = [
   'Place a peg in a gold hole or use an indigo hole to bend a string at once.',
   'Remove a peg. Strings spring toward a straight line and can catch other pegs along the way.',
   'Each bend earns 1 point. Bends of at least 90° earn 1 extra. Tight strings score double.',
-  'Loosen the string at the gate. Each of four uses increases its rest and snap lengths by 0.2.',
+  'Land on a spool and tap any intact string to loosen it. Each of four uses adds 0.2 to its rest and snap lengths.',
 ]
 const instructions = `<h3>Wind the strings</h3>
 <p>Bend strings around pegs, then use Draw to score. Drag the ring clockwise or tap a symbol to bring it to the gate at the top.</p>
@@ -126,12 +126,14 @@ function render(event?: PlaybackEvent, peek = 0, moving?: State) {
   const catches = forecast?.events.filter((e) => e.type === 'catch').map((e) => e.string) ?? []
   rotateWheel(s.rotation)
   const paths = cordPaths(s)
+  const spool = !!stage && gate(s) % 4 === 3
+  const choosingSlack = active && stage?.actions[1]?.type === 'slack'
+  const drawing = stage?.actions[1]?.type === 'draw'
   const strings = s.strings
     .map((c, i) => {
       if (!c.intact) return ''
       const hot = !full && catches.includes(i)
-      const drawing = stage?.actions.some((a) => a.type === 'draw')
-      const chosen = stage && !event && (drawing || gateString(s) === c)
+      const chosen = stage && !event && (drawing || (!spool && gateString(s) === c))
       const width = hot || chosen ? 7.6 : 5.8
       // One continuous path keeps the shadow, dye, ply and sheen aligned.
       const ref = `href="#cord${i}"`
@@ -189,13 +191,15 @@ function render(event?: PlaybackEvent, peek = 0, moving?: State) {
     const intact = s.strings[string]!.intact
     const angle = pos * 30
     const frayed = `var(--fray-${string}, 1)`
-    const opacity = !intact && i % 4 === 3 ? `calc(1 - .55 * ${frayed})` : 1
+    const opacity = word === 'Slack' && s.slack === 0 ? 0.45 : 1
     return target(
       radial(angle, R),
       active && !stage && !top ? 'notch-' + n : '',
       word + ' · ' + n + (n === 1 ? ' notch · ' : ' notches · ') + cost(n) + ' effort',
       (chosen || top ? sprite('ring-target', 93) : '') +
         `<g class="face" style="opacity:${opacity}">${mark(word, 69, 0, 0, top || chosen ? '-active' : '')}</g>` +
+        // Keep taps on the medallion from reaching the hidden end of a string.
+        (choosingSlack ? '<circle r="28" class="hit" fill="transparent"/>' : '') +
         (intact
           ? ''
           : group(
@@ -233,6 +237,10 @@ function render(event?: PlaybackEvent, peek = 0, moving?: State) {
     svg(
       `<defs>${pegDefs}${tieDefs}</defs>` +
         underlays +
+        (choosingSlack ? slackTargets(s, paths) : '') +
+        (event?.type === 'slack'
+          ? `<use class="loosened" fill="none" href="#cord${event.string}"/>`
+          : '') +
         '<g id="strings">' +
         strings +
         '</g>' +
@@ -275,6 +283,29 @@ function render(event?: PlaybackEvent, peek = 0, moving?: State) {
     else snaps.delete(i)
   }
 }
+
+// Wide touch targets sit behind every narrower stroke. Near a crossing
+// a tap on the yarn wins over a neighbouring string's touch margin.
+function slackTargets(s: State, paths: ReturnType<typeof cordPaths>) {
+  const clock = (i: number) => (i + s.rotation) % 12 || 12
+  const layers = [36, 14, 5].map((width, layer) =>
+    paths
+      .map((path, i) => {
+        if (!path) return ''
+        const { a, b } = s.strings[i]!
+        const label = `Loosen string ${i + 1} from ${clock(a)} to ${clock(b)} o’clock`
+        const access =
+          layer === 0
+            ? `role="button" tabindex="0" aria-label="${label}"`
+            : 'aria-hidden="true"'
+        return `<path data-key="string-${i}" ${access} d="${path.d}" stroke-width="${width}"
+          vector-effect="non-scaling-stroke"/><use href="#cord${i}"/>`
+      })
+      .join(''),
+  )
+  return `<g id="slack-targets" fill="none" stroke="transparent" stroke-linecap="round" stroke-linejoin="round">${layers.join('')}</g>`
+}
+
 function notches(n: number) {
   return (
     n +
@@ -291,11 +322,7 @@ function controls(s: State) {
     if (!a)
       return prompt(
         word,
-        !gateString(s).intact && gate(s) % 4 === 3
-          ? 'This string has snapped.'
-          : word === 'Slack'
-            ? 'No slack left.'
-            : 'No legal target available.',
+        word === 'Slack' && !s.slack ? 'No slack left.' : 'No legal target available.',
         btn('decline', 'Continue', 'primary'),
         word,
       )
@@ -304,16 +331,15 @@ function controls(s: State) {
       a.type === 'draw'
         ? 'Score ' + value + ' point' + (value === 1 ? '' : 's') + ' across every intact string.'
         : a.type === 'slack'
-          ? 'Loosen the highlighted string.'
+          ? 'Tap any intact string to loosen it.'
           : a.type === 'peg'
             ? 'Tap a gold hole to place a peg, or an indigo hole to bend a string.'
             : 'Tap a peg to remove it.'
     return prompt(
       word,
       text,
-      (a.type === 'draw' || a.type === 'slack'
-        ? btn('accept', word + (a.type === 'draw' ? ' +' + value : ''), 'primary')
-        : '') + btn('decline', 'Decline'),
+      (a.type === 'draw' ? btn('accept', word + ' +' + value, 'primary') : '') +
+        btn('decline', 'Decline'),
       word,
     )
   }
@@ -325,7 +351,7 @@ function controls(s: State) {
         'Choose a hole to place a peg. Indigo holes bend a string right away.',
         'Remove a peg to release the strings around it.',
         'Score all bends. Tight strings pay double.',
-        'Loosen the string at the gate to reduce its tension.',
+        s.slack ? 'Choose any intact string to loosen after the turn.' : 'No slack left.',
       ][(gate(s) - selected + 12) % 4]!,
       btn('confirm', icon('cw') + 'Turn', 'primary') + btn('undo', 'Cancel'),
       word,
@@ -349,6 +375,8 @@ function eventTitle(e: PlaybackEvent) {
       return 'Peg popped'
     case 'draw':
       return 'Draw · +' + e.points
+    case 'slack':
+      return 'String loosened'
     case 'wind':
       return 'Winding strings'
     case 'knot':
@@ -527,8 +555,10 @@ function key(k: string) {
   if (stage) {
     const a = stage.actions
     if (k === 'decline') return act(a[0]!)
-    if (k === 'accept') return act(a[1]!)
-    const choice = a.find((v) => 'hole' in v && k === 'hole-' + v.hole)
+    if (k === 'accept' && a[1]?.type === 'draw') return act(a[1])
+    const choice = a.find((v) =>
+      v.type === 'slack' ? k === 'string-' + v.string : 'hole' in v && k === 'hole-' + v.hole,
+    )
     if (choice) return act(choice)
   } else if (k === 'confirm') return turn(selected)
   else if (k.startsWith('notch-')) {

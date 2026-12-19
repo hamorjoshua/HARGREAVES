@@ -160,7 +160,11 @@ function choices(s: State, notches: number): Action[] {
       if (s.strings.some((c) => c.intact)) actions.push({ type: 'draw', notches })
       break
     case 3:
-      if (s.slack > 0 && gateString(s).intact) actions.push({ type: 'slack', notches })
+      if (s.slack > 0) {
+        s.strings.forEach((c, string) => {
+          if (c.intact) actions.push({ type: 'slack', notches, string })
+        })
+      }
       break
   }
   return actions
@@ -248,11 +252,11 @@ function finish(s: State, action: Action, events?: Event[]) {
       break
     }
     case 'slack': {
-      const c = gateString(s)
+      const c = s.strings[action.string]!
       c.rest += C.SLACK_UNIT
       c.snap += C.SLACK_UNIT
       s.slack--
-      emit(events, s, 'slack', { string: s.strings.indexOf(c) })
+      emit(events, s, 'slack', { string: action.string })
       break
     }
     case 'decline':
@@ -268,7 +272,9 @@ export function simulateAction(state: State, action: Action) {
   if (
     !actions.some(
       (a) =>
-        a.type === action.type && (!('hole' in a) || ('hole' in action && a.hole === action.hole)),
+        a.type === action.type &&
+        (!('hole' in a) || ('hole' in action && a.hole === action.hole)) &&
+        (a.type !== 'slack' || (action.type === 'slack' && a.string === action.string)),
     )
   ) {
     throw new RangeError('Illegal gate action')

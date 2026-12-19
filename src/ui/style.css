@@ -233,6 +233,16 @@ main {
 #field .target:active image {
   filter: brightness(0.88);
 }
+#field #slack-targets path {
+  pointer-events: stroke;
+  cursor: pointer;
+  outline: none;
+}
+#slack-targets path:is(:hover, :active, :focus-visible) + use,
+#field .loosened {
+  stroke: #fff3b4;
+  stroke-width: 18;
+}
 #field text {
   font-family: Body, sans-serif;
   font-weight: 780;

@@ -83,7 +83,7 @@ export type Action = { notches: number } & (
   | { type: 'peg'; hole: number }
   | { type: 'pull'; hole: number }
   | { type: 'draw' }
-  | { type: 'slack' }
+  | { type: 'slack'; string: number }
   | { type: 'decline' }
 )
 
