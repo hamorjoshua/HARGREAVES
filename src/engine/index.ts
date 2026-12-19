@@ -89,7 +89,7 @@ export function gateString(s: State) {
   return s.strings.find((c) => c.a === i || c.b === i)!
 }
 
-// Draw scores every intact string on the board, not only the gate's own.
+// The Score action counts bends on every intact string.
 export function drawValue(s: State) {
   return s.strings.reduce((sum, c) => sum + stringValue(s, c), 0)
 }

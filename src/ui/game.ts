@@ -52,7 +52,7 @@ import {
   type Event,
 } from '../engine/index.ts'
 
-const words = ['Peg', 'Pull', 'Draw', 'Slack']
+const words = ['Peg', 'Pull', 'Score', 'Slack']
 const guide = [
   'Place a peg in a gold hole or use an indigo hole to bend a string at once.',
   'Remove a peg. Strings spring toward a straight line and can catch other pegs along the way.',
@@ -60,13 +60,13 @@ const guide = [
   'Land on a spool, tap an intact string, then press Confirm Slack to loosen it. Each of four uses adds 0.2 to its rest and snap lengths.',
 ]
 const instructions = `<h3>Wind the strings</h3>
-<p>Bend strings around pegs, then use Draw to score. Drag the ring clockwise or tap a symbol to bring it to the gate at the top.</p>
+<p>Drag the ring clockwise or tap a symbol to bring it to the gate at the top. Bend strings around pegs, then land on a star to score.</p>
 <p>Your first two notches each turn are free. Each extra notch costs 1 point.</p>
 <h3>Place a peg</h3>
 <p>Put an ivory peg beside a string to bend it immediately, or in its path to catch it later. Strings can cross safely.</p>
 <p>Every eighth turn, a stray peg arrives if there’s room. The countdown tells you when. A dashed red circle shows where it would land.</p>
 <h3>Watch the tension</h3>
-<p>Draw scores every intact string. At half tension, a string gains a ×2 tag and its bends pay double.</p>
+<p>The Score action counts bends on every intact string. At half tension, a string gains a ×2 tag and its bends pay double.</p>
 <p>Thick, pale yarn is close to snapping. A snap pops the peg at the sharpest bend and costs 8 points. Broken strings cannot score or take Slack.</p>
 <h3>End of play</h3>
 <p>Play for 24 turns or until three strings snap.</p>`
@@ -88,7 +88,7 @@ const game = new Session({
     selected = 0
     gesture = undefined
   },
-  experiments: { LINK_PAYMENT: 'Draw +1 per bend on a peg you placed' },
+  experiments: { LINK_PAYMENT: 'Score +1 per bend on a peg you placed' },
 })
 // Keep the large illustrations outside the redrawn SVG. The browser can
 // rotate the wheel as a single cached layer while the yarn changes.
@@ -132,12 +132,12 @@ function render(event?: PlaybackEvent, peek = 0, moving?: State) {
   const spool = !!stage && gate(s) % 4 === 3
   const choosingSlack = active && stage?.actions[1]?.type === 'slack'
   const showSlack = choosingSlack || event?.type === 'slack'
-  const drawing = stage?.actions[1]?.type === 'draw'
+  const scoring = stage?.actions[1]?.type === 'draw'
   const strings = s.strings
     .map((c, i) => {
       if (!c.intact) return ''
       const hot = !full && catches.includes(i)
-      const chosen = stage && !event && (drawing || (!spool && gateString(s) === c))
+      const chosen = stage && !event && (scoring || (!spool && gateString(s) === c))
       const width = hot || chosen ? 7.6 : 5.8
       // One continuous path keeps the shadow, dye, ply and sheen aligned.
       const ref = `href="#cord${i}"`
@@ -238,7 +238,7 @@ function render(event?: PlaybackEvent, peek = 0, moving?: State) {
       stat('Score', score(totals), game.target),
       stat('Snaps', totals.snaps, C.SNAP_LIMIT),
     ) +
-    `<div class="store"><span>Draw <b>${totals.drawn}</b></span><span>Effort <b>${totals.effort}</b></span><span class="row">Slack <b>${totals.slack}</b><span class="spools">${each(C.SLACK_USES, (i) => picture(i < totals.slack ? 'spool-slack' : 'spool-empty', 18))}</span></span></div>`
+    `<div class="store"><span>Earned <b>${totals.drawn}</b></span><span>Effort <b>${totals.effort}</b></span><span class="row">Slack <b>${totals.slack}</b><span class="spools">${each(C.SLACK_USES, (i) => picture(i < totals.slack ? 'spool-slack' : 'spool-empty', 18))}</span></span></div>`
   game.display(
     svg(
       `<defs>${pegDefs}${tieDefs}</defs>` +
@@ -357,7 +357,7 @@ function controls(s: State) {
     const value = drawValue(s)
     const text =
       a.type === 'draw'
-        ? 'Score ' + value + ' point' + (value === 1 ? '' : 's') + ' across every intact string.'
+        ? 'Earn ' + value + ' point' + (value === 1 ? '' : 's') + ' across every intact string.'
         : a.type === 'peg'
           ? 'Tap a gold hole to place a peg, or an indigo hole to bend a string.'
           : 'Tap a peg to remove it.'
@@ -400,7 +400,7 @@ function eventTitle(e: PlaybackEvent) {
     case 'pop':
       return 'Peg popped'
     case 'draw':
-      return 'Draw · +' + e.points
+      return 'Score · +' + e.points
     case 'slack':
       return 'String loosened'
     case 'wind':

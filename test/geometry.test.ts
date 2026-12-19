@@ -157,7 +157,7 @@ test('a tight string pays its bends multiplied', () => {
   assert.equal(stringValue(s, c), C.DRAW_BASE + C.DEEP_BONUS)
 })
 
-test('Draw scores every intact string, and a snapped string scores nothing', () => {
+test('the Score action counts all intact strings and skips snapped strings', () => {
   const { s, c } = diametric([9])
   c.b = 4
   c.bends = [{ hole: 9, side: 1 }]
