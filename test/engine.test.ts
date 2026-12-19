@@ -230,7 +230,7 @@ test('no knot is added if all holes are occupied or lie against strings', () => 
   assert.equal(state.pegs.some(Boolean), false)
 })
 
-test('an empty slack pool leaves only decline, and Draw needs one intact string anywhere', () => {
+test('an empty slack pool leaves only decline, and the Score action needs one intact string anywhere', () => {
   const s = initial(8)
   s.slack = 0
   assert.deepEqual(wind(s, 1).actions, [{ type: 'decline', notches: 1 }])

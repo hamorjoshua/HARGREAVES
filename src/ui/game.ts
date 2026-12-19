@@ -52,25 +52,26 @@ import {
   type Event,
 } from '../engine/index.ts'
 
-const words = ['Peg', 'Pull', 'Draw', 'Slack']
+const words = ['Peg', 'Pull', 'Score', 'Slack']
 const guide = [
   'Place a peg in a gold hole or use an indigo hole to bend a string at once.',
   'Remove a peg. Strings spring toward a straight line and can catch other pegs along the way.',
   'Each bend earns 1 point. Bends of at least 90° earn 1 extra. Tight strings score double.',
-  'Land on a spool and tap any intact string to loosen it. Each of four uses adds 0.2 to its rest and snap lengths.',
+  'Land on a spool, tap an intact string, then press Confirm Slack to loosen it. Each of four uses adds 0.2 to its rest and snap lengths.',
 ]
 const instructions = `<h3>Wind the strings</h3>
-<p>Bend strings around pegs, then use Draw to score. Drag the ring clockwise or tap a symbol to bring it to the gate at the top.</p>
+<p>Drag the ring clockwise or tap a symbol to bring it to the gate at the top. Bend strings around pegs, then land on a star to score.</p>
 <p>Your first two notches each turn are free. Each extra notch costs 1 point.</p>
 <h3>Place a peg</h3>
 <p>Put an ivory peg beside a string to bend it immediately, or in its path to catch it later. Strings can cross safely.</p>
 <p>Every eighth turn, a stray peg arrives if there’s room. The countdown tells you when. A dashed red circle shows where it would land.</p>
 <h3>Watch the tension</h3>
-<p>Draw scores every intact string. At half tension, a string gains a ×2 tag and its bends pay double.</p>
+<p>The Score action counts bends on every intact string. At half tension, a string gains a ×2 tag and its bends pay double.</p>
 <p>Thick, pale yarn is close to snapping. A snap pops the peg at the sharpest bend and costs 8 points. Broken strings cannot score or take Slack.</p>
 <h3>End of play</h3>
 <p>Play for 24 turns or until three strings snap.</p>`
 let stage: ReturnType<typeof wind> | undefined
+let pendingSlack: Extract<Action, { type: 'slack' }> | undefined
 let selected = 0
 const game = new Session({
   name: 'Chords',
@@ -83,10 +84,11 @@ const game = new Session({
   pending: () => !!(stage || selected),
   clear: () => {
     stage = undefined
+    pendingSlack = undefined
     selected = 0
     gesture = undefined
   },
-  experiments: { LINK_PAYMENT: 'Draw +1 per bend on a peg you placed' },
+  experiments: { LINK_PAYMENT: 'Score +1 per bend on a peg you placed' },
 })
 // Keep the large illustrations outside the redrawn SVG. The browser can
 // rotate the wheel as a single cached layer while the yarn changes.
@@ -130,12 +132,12 @@ function render(event?: PlaybackEvent, peek = 0, moving?: State) {
   const spool = !!stage && gate(s) % 4 === 3
   const choosingSlack = active && stage?.actions[1]?.type === 'slack'
   const showSlack = choosingSlack || event?.type === 'slack'
-  const drawing = stage?.actions[1]?.type === 'draw'
+  const scoring = stage?.actions[1]?.type === 'draw'
   const strings = s.strings
     .map((c, i) => {
       if (!c.intact) return ''
       const hot = !full && catches.includes(i)
-      const chosen = stage && !event && (drawing || (!spool && gateString(s) === c))
+      const chosen = stage && !event && (scoring || (!spool && gateString(s) === c))
       const width = hot || chosen ? 7.6 : 5.8
       // One continuous path keeps the shadow, dye, ply and sheen aligned.
       const ref = `href="#cord${i}"`
@@ -236,7 +238,7 @@ function render(event?: PlaybackEvent, peek = 0, moving?: State) {
       stat('Score', score(totals), game.target),
       stat('Snaps', totals.snaps, C.SNAP_LIMIT),
     ) +
-    `<div class="store"><span>Draw <b>${totals.drawn}</b></span><span>Effort <b>${totals.effort}</b></span><span class="row">Slack <b>${totals.slack}</b><span class="spools">${each(C.SLACK_USES, (i) => picture(i < totals.slack ? 'spool-slack' : 'spool-empty', 18))}</span></span></div>`
+    `<div class="store"><span>Earned <b>${totals.drawn}</b></span><span>Effort <b>${totals.effort}</b></span><span class="row">Slack <b>${totals.slack}</b><span class="spools">${each(C.SLACK_USES, (i) => picture(i < totals.slack ? 'spool-slack' : 'spool-empty', 18))}</span></span></div>`
   game.display(
     svg(
       `<defs>${pegDefs}${tieDefs}</defs>` +
@@ -288,19 +290,23 @@ function render(event?: PlaybackEvent, peek = 0, moving?: State) {
   }
 }
 
+function slackEnds(s: State, i: number) {
+  const { a, b } = s.strings[i]!
+  const clock = (end: number) => (end + s.rotation) % 12 || 12
+  return `${clock(a)} to ${clock(b)} o’clock`
+}
+
 // Wide touch targets sit behind every narrower stroke. Near a crossing
 // a tap on the yarn wins over a neighbouring string's touch margin.
 function slackTargets(s: State, paths: ReturnType<typeof cordPaths>) {
-  const clock = (i: number) => (i + s.rotation) % 12 || 12
   const layers = [36, 14, 5].map((width, layer) =>
     paths
       .map((path, i) => {
         if (!path) return ''
-        const { a, b } = s.strings[i]!
-        const label = `Loosen string ${i + 1} from ${clock(a)} to ${clock(b)} o’clock`
+        const label = `Select string ${i + 1} from ${slackEnds(s, i)}`
         const access =
           layer === 0
-            ? `role="button" tabindex="0" aria-label="${label}"`
+            ? `role="button" tabindex="0" aria-label="${label}" aria-pressed="${pendingSlack?.string === i}"`
             : 'aria-hidden="true"'
         return `<path data-key="string-${i}" ${access} d="${path.d}" stroke-width="${width}"
           vector-effect="non-scaling-stroke"/><use href="#cord${i}"/>`
@@ -339,15 +345,22 @@ function controls(s: State) {
         btn('decline', 'Continue', 'primary'),
         word,
       )
+    if (a.type === 'slack')
+      return prompt(
+        word,
+        pendingSlack
+          ? `Selected string · ${slackEnds(s, pendingSlack.string)}`
+          : 'Tap an intact string to select it.',
+        btn('accept', 'Confirm Slack', 'primary', !pendingSlack) + btn('decline', 'Decline'),
+        word,
+      )
     const value = drawValue(s)
     const text =
       a.type === 'draw'
-        ? 'Score ' + value + ' point' + (value === 1 ? '' : 's') + ' across every intact string.'
-        : a.type === 'slack'
-          ? 'Tap any intact string to loosen it.'
-          : a.type === 'peg'
-            ? 'Tap a gold hole to place a peg, or an indigo hole to bend a string.'
-            : 'Tap a peg to remove it.'
+        ? 'Earn ' + value + ' point' + (value === 1 ? '' : 's') + ' across every intact string.'
+        : a.type === 'peg'
+          ? 'Tap a gold hole to place a peg, or an indigo hole to bend a string.'
+          : 'Tap a peg to remove it.'
     return prompt(
       word,
       text,
@@ -387,7 +400,7 @@ function eventTitle(e: PlaybackEvent) {
     case 'pop':
       return 'Peg popped'
     case 'draw':
-      return 'Draw · +' + e.points
+      return 'Score · +' + e.points
     case 'slack':
       return 'String loosened'
     case 'wind':
@@ -580,10 +593,16 @@ function key(k: string) {
     const a = stage.actions
     if (k === 'decline') return act(a[0]!)
     if (k === 'accept' && a[1]?.type === 'draw') return act(a[1])
+    if (k === 'accept' && pendingSlack) return act(pendingSlack)
     const choice = a.find((v) =>
       v.type === 'slack' ? k === 'string-' + v.string : 'hole' in v && k === 'hole-' + v.hole,
     )
-    if (choice) return act(choice)
+    if (choice?.type === 'slack') {
+      const focused = document.activeElement?.matches('#slack-targets [role=button]')
+      pendingSlack = choice
+      render()
+      if (focused) document.querySelector<SVGPathElement>('#slack-targets [aria-pressed=true]')?.focus()
+    } else if (choice) return act(choice)
   } else if (k === 'confirm') return turn(selected)
   else if (k.startsWith('notch-')) {
     const n = Number(k.split('-')[1])

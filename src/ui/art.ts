@@ -14,7 +14,7 @@ function symbol(name: string, size = 22) {
 export const brand = `<svg class="brand" viewBox="0 0 48 48" width="48" height="48" fill="none" aria-hidden="true"><g transform="rotate(-32 24 22)" fill="currentColor"><rect x="9" y="5" width="30" height="5" rx="2.5"/><rect x="9" y="34" width="30" height="5" rx="2.5"/><path d="M13 12h22v19H13Z"/><path d="m13 17 22-4m-22 9 22-4m-22 9 22-4m-22 9 22-4" stroke="var(--sky)" stroke-width="1.6"/></g><path d="M6 42c10 0 10-6 15-6s4 6 11 6h11" stroke="var(--ink)" stroke-linecap="round" stroke-width="2.8"/></svg>`
 
 const glyphs: Record<string, string> = {
-  Draw: 'icons-gate-draw',
+  Score: 'icons-gate-draw',
   Peg: 'icons-gate-peg',
   Pull: 'icons-gate-pull',
   Slack: 'icons-gate-slack',
@@ -107,8 +107,8 @@ export function target(p: Point, key: string, label: string, body: string, r = 2
     `data-key="${key}" aria-label="${label}" role="button" tabindex="0" class="target"`,
   )
 }
-export const btn = (key: string, title: string, cls = '') =>
-  `<button class="${cls}" data-key="${key}">${title}</button>`
+export const btn = (key: string, title: string, cls = '', disabled = false) =>
+  `<button class="${cls}" data-key="${key}"${disabled ? ' disabled' : ''}>${title}</button>`
 export const stat = (label: string, value: number | string, total?: string | number, detail = '') =>
   `<div><span class="label">${label}</span><strong>${value}</strong>${total != null ? `<small> / ${total}</small>` : ''}${detail}</div>`
 export const stats = (...items: string[]) => '<div class="stats">' + items.join('') + '</div>'
