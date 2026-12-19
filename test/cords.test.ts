@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { holes, initial, position, simulateAction, wind, type State } from '../src/engine/index.ts'
 import { windNotch } from '../src/engine/geometry.ts'
-import { cordPaths, pegMotion, R, snapPaths } from '../src/ui/cords.ts'
+import { cordPaths, pegMotion, R, slackMotion, snapPaths } from '../src/ui/cords.ts'
 import { scale, xy } from '../src/ui/art.ts'
 import { winding } from '../src/ui/winding.ts'
 
@@ -80,6 +80,21 @@ test('shared wraps separate and plucking holds the pin contacts and rim fixed', 
   assert.equal(moving[1]!.d.replace(/Q[^ ]+ /g, 'L'), rest[1]!.d)
   assert.deepEqual(moving[3], rest[3])
   assert.deepEqual(s, from)
+})
+
+test('Slack bows just the chosen string, keeping both knots and every contact fixed', () => {
+  const { state } = simulateAction(initial(41), { type: 'slack', notches: 5, string: 1 })
+  const rest = cordPaths(state)
+  const sample = slackMotion(state, 1)
+  const moving = sample(0.4)
+  assert.match(moving[1]!.d, /Q/)
+  assert.match(moving[1]!.d, /A/)
+  assert.equal(moving[1]!.d.replace(/Q[^ ]+ /g, 'L'), rest[1]!.d)
+  rest.forEach((path, i) => {
+    if (i !== 1) assert.deepEqual(moving[i], path)
+  })
+  assert.deepEqual(sample(0), rest)
+  assert.deepEqual(sample(1), rest)
 })
 
 test('a pressed peg pushes the yarn to the far side and snapped strings disappear', () => {

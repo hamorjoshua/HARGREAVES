@@ -60,6 +60,13 @@ const tieArt = `
   </g>`
 export const tieDefs =
   tieArt +
+  `<marker id="tie-light" markerUnits="userSpaceOnUse" orient="auto-start-reverse"
+      markerWidth="112" markerHeight="112" viewBox="-56 -56 112 112">
+    <g fill="none" stroke="#fff3b4" stroke-linecap="round">
+      <circle r="34" stroke-width="18"/>
+      <path d="M-5 36Q0 42 5 36M0 39Q6 44 13 43" stroke-width="14" transform="rotate(90)"/>
+    </g>
+  </marker>` +
   dyes
     .map(
       (dye, i) => `<marker id="tie${i}" markerUnits="userSpaceOnUse" orient="auto-start-reverse"

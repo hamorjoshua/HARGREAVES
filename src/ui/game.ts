@@ -1,5 +1,5 @@
 import { Session } from './session.ts'
-import { cordPaths, pegMotion, R } from './cords.ts'
+import { cordPaths, pegMotion, slackMotion, R } from './cords.ts'
 import {
   goldPeg,
   woodPeg,
@@ -39,6 +39,7 @@ import {
   pinTarget,
   strayPeg,
   length,
+  position,
   holes,
   score,
   isTerminal,
@@ -128,6 +129,7 @@ function render(event?: PlaybackEvent, peek = 0, moving?: State) {
   const paths = cordPaths(s)
   const spool = !!stage && gate(s) % 4 === 3
   const choosingSlack = active && stage?.actions[1]?.type === 'slack'
+  const showSlack = choosingSlack || event?.type === 'slack'
   const drawing = stage?.actions[1]?.type === 'draw'
   const strings = s.strings
     .map((c, i) => {
@@ -181,6 +183,8 @@ function render(event?: PlaybackEvent, peek = 0, moving?: State) {
       )
     })
     .join('')
+  // Keep the gate's gold rim behind the selection around the top knot.
+  if (showSlack) underlays += group(radial(0, R), sprite('ring-target', 93))
   const ring = each(12, (i) => {
     const pos = (i + rotation) % 12
     const n = (12 - pos) % 12
@@ -196,7 +200,7 @@ function render(event?: PlaybackEvent, peek = 0, moving?: State) {
       radial(angle, R),
       active && !stage && !top ? 'notch-' + n : '',
       word + ' · ' + n + (n === 1 ? ' notch · ' : ' notches · ') + cost(n) + ' effort',
-      (chosen || top ? sprite('ring-target', 93) : '') +
+      (chosen || (top && !showSlack) ? sprite('ring-target', 93) : '') +
         `<g class="face" style="opacity:${opacity}">${mark(word, 69, 0, 0, top || chosen ? '-active' : '')}</g>` +
         // Keep taps on the medallion from reaching the hidden end of a string.
         (choosingSlack ? '<circle r="28" class="hit" fill="transparent"/>' : '') +
@@ -303,7 +307,16 @@ function slackTargets(s: State, paths: ReturnType<typeof cordPaths>) {
       })
       .join(''),
   )
-  return `<g id="slack-targets" fill="none" stroke="transparent" stroke-linecap="round" stroke-linejoin="round">${layers.join('')}</g>`
+  // Both end loops activate the same strand. Keep a single keyboard stop.
+  const loops = s.strings.map(({ a, b, intact }, i) => {
+    if (!intact) return ''
+    return [a, b].map((end) => {
+      const { x, y } = scale(position(end, s.rotation), R)
+      return `<circle data-key="string-${i}" aria-hidden="true" cx="${x}" cy="${y}" r="34"
+        stroke-width="24"/><use href="#cord${i}"/>`
+    }).join('')
+  })
+  return `<g id="slack-targets" fill="none" stroke="transparent" stroke-linecap="round" stroke-linejoin="round">${layers.join('')}${loops.join('')}</g>`
 }
 
 function notches(n: number) {
@@ -509,7 +522,6 @@ const pauses: Partial<Record<Event['type'], number>> = {
   pop: 180,
   knot: 250,
   draw: 220,
-  slack: 180,
 }
 
 async function playback(events: Event[]) {
@@ -531,6 +543,18 @@ async function playback(events: Event[]) {
     if (placesPeg(e) || lifting) {
       const ms = e.type === 'pop' ? 230 : 300
       movePeg(previous, e, ms)
+      return ms
+    }
+    if (e.type === 'slack') {
+      const ms = 340
+      render(e)
+      const paths = slackMotion(e.state, e.string!)
+      const move = wheelMotion(e.state.rotation)
+      const halo = document.querySelector('.loosened')!
+      animate(ms, (f) => {
+        halo.setAttribute('opacity', String(Math.min(1, (1 - f) * 2.5)))
+        return move(e.state, paths(f))
+      })
       return ms
     }
     const ms = pauses[e.type] ?? 0
