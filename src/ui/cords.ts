@@ -200,6 +200,20 @@ export function cordPaths(s: State, pluck?: number, wave = 0) {
   return layout(s).map((guides, i) => guides && shape(guides, i === pluck ? wave : 0))
 }
 
+// Let the loosened spans bow once, then settle back onto the same pegs.
+// Only the selected cord changes shape during the release.
+export function slackMotion(s: State, string: number) {
+  const guides = layout(s)
+  const rest = guides.map((path) => path && shape(path, 0))
+  return (f: number) => {
+    if (f <= 0 || f >= 1) return rest
+    const bow = 1.25 * Math.sin(Math.PI * (1 - (1 - f) ** 1.5)) ** 2
+    const paths = rest.slice()
+    paths[string] = shape(guides[string]!, bow)
+    return paths
+  }
+}
+
 // Let go of the wrap at the break. Trace each half from its icon to its
 // last contact with that peg, keeping the other wraps exactly as drawn.
 export function snapPaths(s: State, string: number, hole: number) {

@@ -43,7 +43,9 @@ type Node = { state: State; actions: Action[]; rating: number }
 // Use a wider frontier to find routes the one-move bot misses. The
 // generator expands only the free turns plus the first paid turn. Winning
 // paths are certificates, never claims that the search is exhaustive.
-export function solve(seed: number, width = 6) {
+// Leave room for different peg layouts when a spool offers up to six
+// variations on the same turn.
+export function solve(seed: number, width = 16) {
   let frontier: Node[] = [{ state: initial(seed), actions: [], rating: 0 }]
   let best: Node | undefined
   while (frontier.length) {

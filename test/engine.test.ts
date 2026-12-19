@@ -61,15 +61,53 @@ test('invalid turns, mismatched gate actions, and nonexistent peg targets are re
   assert.throws(() => simulateAction(s, { type: 'pull', notches: 3, hole: -1 }), RangeError)
 })
 
+test('every spool can loosen any intact string, even with its own string broken', () => {
+  const s = initial(8)
+  s.pegs.fill(false)
+  for (const notches of [1, 5, 9]) {
+    const before = structuredClone(s)
+    const gateCord = gateString(wind(before, notches).state)
+    const broken = before.strings.findIndex((c) => c.a === gateCord.a)
+    before.strings[broken]!.intact = false
+    before.snaps = 1
+    const { actions } = wind(before, notches)
+    assert.deepEqual(actions, [
+      { type: 'decline', notches },
+      ...before.strings.flatMap((c, string) => c.intact ? [{ type: 'slack', notches, string }] : []),
+    ])
+    for (const action of actions) {
+      const { state, events } = simulateAction(before, action)
+      const expected = structuredClone(before.strings)
+      if (action.type === 'slack') {
+        expected[action.string]!.rest += C.SLACK_UNIT
+        expected[action.string]!.snap += C.SLACK_UNIT
+        assert.equal(events.at(-1)!.string, action.string)
+        assert.equal(state.slack, before.slack - 1)
+      } else assert.equal(state.slack, before.slack)
+      assert.deepEqual(state.strings, expected)
+    }
+    for (const string of [broken, -1, C.STRINGS, 1.5]) {
+      assert.throws(() => simulateAction(before, { type: 'slack', notches, string }), RangeError)
+    }
+  }
+})
+
+test('a spool cannot rescue a string that snapped during the turn', () => {
+  const s = initial(41)
+  const { actions, events } = wind(s, 9)
+  const broken = events.find((e) => e.type === 'snap')!.string!
+  assert.ok(actions.some((a) => a.type === 'slack'))
+  assert.throws(() => simulateAction(s, { type: 'slack', notches: 9, string: broken }), RangeError)
+})
+
 test('gate, effort, slack and knot order', () => {
   const s = initial(8)
   s.pegs.fill(false)
-  const { state: a } = simulateAction(s, { type: 'slack', notches: 1 })
+  const { state: a } = simulateAction(s, { type: 'slack', notches: 1, string: 0 })
   assert.equal(gate(a), 11)
   assert.equal(a.slack, C.SLACK_USES - 1)
-  const old = s.strings[a.strings.indexOf(gateString(a))]!
-  assert.equal(gateString(a).snap, old.snap + C.SLACK_UNIT)
-  assert.equal(gateString(a).rest, old.rest + C.SLACK_UNIT)
+  assert.equal(a.strings[0]!.snap, s.strings[0]!.snap + C.SLACK_UNIT)
+  assert.equal(a.strings[0]!.rest, s.strings[0]!.rest + C.SLACK_UNIT)
   let b = simulateAction(a, { type: 'decline', notches: 4 }).state
   assert.equal(b.effort, (4 - C.FREE_NOTCHES) * C.EFFORT_COST)
   while (b.turn % C.KNOT_EVERY !== 0) b = simulateAction(b, { type: 'decline', notches: 1 }).state
@@ -196,6 +234,7 @@ test('an empty slack pool leaves only decline, and Draw needs one intact string 
   const s = initial(8)
   s.slack = 0
   assert.deepEqual(wind(s, 1).actions, [{ type: 'decline', notches: 1 }])
+  assert.throws(() => simulateAction(s, { type: 'slack', notches: 1, string: 0 }), RangeError)
   const c = s.strings.find((c) => c.a === 10 || c.b === 10)!
   c.intact = false
   s.snaps = 1

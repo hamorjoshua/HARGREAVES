@@ -1,7 +1,48 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { initial } from '../src/engine/index.ts'
-import { goldPeg, woodPeg, strayPin, placesPeg, placement } from '../src/ui/pegs.ts'
+import {
+  goldPeg,
+  woodPeg,
+  strayPin,
+  pegLift,
+  socket,
+  placesPeg,
+  placement,
+  removal,
+} from '../src/ui/pegs.ts'
+
+function projection(layer: string) {
+  const transform = layer.match(/translate\((\S+) (\S+)\) scale\((\S+) (\S+)\)/)
+  assert.ok(transform)
+  return { top: Number(transform[2]), width: Number(transform[3]), height: Number(transform[4]) }
+}
+
+test('all three caps match the apparent height and width of the wooden cap', () => {
+  // Crown row, neck row and widest diameter in the 128px illustrations.
+  for (const [peg, crown, neck, width] of [
+    [woodPeg, 16, 80, 89],
+    [goldPeg, 5, 50, 58],
+    [strayPin, 6, 42, 63],
+  ] as const) {
+    const cap = projection(peg.head)
+    assert.ok(Math.abs(cap.top + (cap.height * crown) / 128 + 19) < 1)
+    assert.ok(Math.abs(cap.top + (cap.height * neck) / 128) < 1)
+    assert.ok(Math.abs((cap.width * width) / 128 - 25) < 1)
+  }
+})
+
+test('the entire shaft clears the ring and the brass lip stays in place when the peg leaves', () => {
+  const empty = socket(0)
+  assert.ok(empty.endsWith('<use href="#socket-front"/>'))
+  for (const peg of [woodPeg, goldPeg, strayPin]) {
+    const { top, height } = projection(peg.shaft)
+    for (const pose of [placement(0), removal(1)]) {
+      assert.ok(top + height - pegLift * pose.lift < -23 / 2)
+    }
+    assert.equal(socket(0, peg.shaft).replace(`<g id="shaft-0">${peg.shaft}</g>`, ''), empty)
+  }
+})
 
 test('every peg has a shaft behind the socket lip and a separate head above the yarn', () => {
   for (const peg of [woodPeg, goldPeg, strayPin]) {

@@ -1,6 +1,16 @@
 import { Session } from './session.ts'
-import { cordPaths, pegMotion, R } from './cords.ts'
-import { goldPeg, woodPeg, strayPin, pegDefs, placesPeg, placement, removal } from './pegs.ts'
+import { cordPaths, pegMotion, slackMotion, R } from './cords.ts'
+import {
+  goldPeg,
+  woodPeg,
+  strayPin,
+  pegDefs,
+  pegLift,
+  socket,
+  placesPeg,
+  placement,
+  removal,
+} from './pegs.ts'
 import { snapEffect } from './snap.ts'
 import { cost, playbackFrames, winding } from './winding.ts'
 import {
@@ -29,6 +39,7 @@ import {
   pinTarget,
   strayPeg,
   length,
+  position,
   holes,
   score,
   isTerminal,
@@ -46,7 +57,7 @@ const guide = [
   'Place a peg in a gold hole or use an indigo hole to bend a string at once.',
   'Remove a peg. Strings spring toward a straight line and can catch other pegs along the way.',
   'Each bend earns 1 point. Bends of at least 90° earn 1 extra. Tight strings score double.',
-  'Loosen the string at the gate. Each of four uses increases its rest and snap lengths by 0.2.',
+  'Land on a spool and tap any intact string to loosen it. Each of four uses adds 0.2 to its rest and snap lengths.',
 ]
 const instructions = `<h3>Wind the strings</h3>
 <p>Bend strings around pegs, then use Draw to score. Drag the ring clockwise or tap a symbol to bring it to the gate at the top.</p>
@@ -116,12 +127,15 @@ function render(event?: PlaybackEvent, peek = 0, moving?: State) {
   const catches = forecast?.events.filter((e) => e.type === 'catch').map((e) => e.string) ?? []
   rotateWheel(s.rotation)
   const paths = cordPaths(s)
+  const spool = !!stage && gate(s) % 4 === 3
+  const choosingSlack = active && stage?.actions[1]?.type === 'slack'
+  const showSlack = choosingSlack || event?.type === 'slack'
+  const drawing = stage?.actions[1]?.type === 'draw'
   const strings = s.strings
     .map((c, i) => {
       if (!c.intact) return ''
       const hot = !full && catches.includes(i)
-      const drawing = stage?.actions.some((a) => a.type === 'draw')
-      const chosen = stage && !event && (drawing || gateString(s) === c)
+      const chosen = stage && !event && (drawing || (!spool && gateString(s) === c))
       const width = hot || chosen ? 7.6 : 5.8
       // One continuous path keeps the shadow, dye, ply and sheen aligned.
       const ref = `href="#cord${i}"`
@@ -142,29 +156,26 @@ function render(event?: PlaybackEvent, peek = 0, moving?: State) {
   const sockets = holes
     .map((p, i) => {
       const enabled = active && stage?.actions.some((a) => 'hole' in a && a.hole === i)
-      const peg = s.pegs[i]
+      const peg = s.pegs[i] ? pegAt(s, i, event) : undefined
       const pin = !peg && enabled && pinTarget(s, i)
-      let piece = ''
       if (peg) {
-        const { shaft, head, ringSize } = pegAt(s, i, event)
         // Keep the removal target behind the yarn so the wrap stays visible.
         const used = s.strings.some((c) => c.intact && c.bends.some((b) => b.hole === i))
         const movingPeg =
           event?.hole === i && (placesPeg(event) || event.type === 'pull' || event.type === 'pop')
         if ((enabled || used || moving) && !movingPeg) {
-          const ring = enabled ? sprite('hole-target', 49) : sprite('ring-selected', ringSize)
+          const ring = enabled ? sprite('hole-target', 49) : sprite('ring-selected', peg.ringSize)
           const highlight = moving ? `data-wrap="${i}" display="${used ? 'inline' : 'none'}"` : ''
           underlays += group(scale(p, R), ring, highlight)
         }
-        underlays += group(scale(p, R), sprite('socket', 23) + `<g id="shaft-${i}">${shaft}</g>`)
-        piece = `<g id="head-${i}">${head}</g>`
       }
+      underlays += group(scale(p, R), socket(i, peg?.shaft))
       return target(
         scale(p, R),
         enabled ? 'hole-' + i : '',
         (peg ? 'Remove peg ' : pin ? 'Press peg into string at ' : 'Place peg ') + (i + 1),
         (enabled && !peg ? sprite(pin ? 'hole-pin-target' : 'hole-target', 49) : '') +
-          piece +
+          (peg ? `<g id="head-${i}">${peg.head}</g>` : '') +
           (stray?.hole === i && !peg ? sprite('marker-stray-hole', 58) : '') +
           (event?.hole === i && event.type === 'pop'
             ? `<g id="fray">${sprite('fray', 54)}</g>`
@@ -172,6 +183,8 @@ function render(event?: PlaybackEvent, peek = 0, moving?: State) {
       )
     })
     .join('')
+  // Keep the gate's gold rim behind the selection around the top knot.
+  if (showSlack) underlays += group(radial(0, R), sprite('ring-target', 93))
   const ring = each(12, (i) => {
     const pos = (i + rotation) % 12
     const n = (12 - pos) % 12
@@ -182,13 +195,15 @@ function render(event?: PlaybackEvent, peek = 0, moving?: State) {
     const intact = s.strings[string]!.intact
     const angle = pos * 30
     const frayed = `var(--fray-${string}, 1)`
-    const opacity = !intact && i % 4 === 3 ? `calc(1 - .55 * ${frayed})` : 1
+    const opacity = word === 'Slack' && s.slack === 0 ? 0.45 : 1
     return target(
       radial(angle, R),
       active && !stage && !top ? 'notch-' + n : '',
       word + ' · ' + n + (n === 1 ? ' notch · ' : ' notches · ') + cost(n) + ' effort',
-      (chosen || top ? sprite('ring-target', 93) : '') +
+      (chosen || (top && !showSlack) ? sprite('ring-target', 93) : '') +
         `<g class="face" style="opacity:${opacity}">${mark(word, 69, 0, 0, top || chosen ? '-active' : '')}</g>` +
+        // Keep taps on the medallion from reaching the hidden end of a string.
+        (choosingSlack ? '<circle r="28" class="hit" fill="transparent"/>' : '') +
         (intact
           ? ''
           : group(
@@ -224,8 +239,12 @@ function render(event?: PlaybackEvent, peek = 0, moving?: State) {
     `<div class="store"><span>Draw <b>${totals.drawn}</b></span><span>Effort <b>${totals.effort}</b></span><span class="row">Slack <b>${totals.slack}</b><span class="spools">${each(C.SLACK_USES, (i) => picture(i < totals.slack ? 'spool-slack' : 'spool-empty', 18))}</span></span></div>`
   game.display(
     svg(
-      `<defs><filter id="soft" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="1.5"/></filter>${pegDefs}${tieDefs}</defs>` +
+      `<defs>${pegDefs}${tieDefs}</defs>` +
         underlays +
+        (choosingSlack ? slackTargets(s, paths) : '') +
+        (event?.type === 'slack'
+          ? `<use class="loosened" fill="none" href="#cord${event.string}"/>`
+          : '') +
         '<g id="strings">' +
         strings +
         '</g>' +
@@ -268,6 +287,38 @@ function render(event?: PlaybackEvent, peek = 0, moving?: State) {
     else snaps.delete(i)
   }
 }
+
+// Wide touch targets sit behind every narrower stroke. Near a crossing
+// a tap on the yarn wins over a neighbouring string's touch margin.
+function slackTargets(s: State, paths: ReturnType<typeof cordPaths>) {
+  const clock = (i: number) => (i + s.rotation) % 12 || 12
+  const layers = [36, 14, 5].map((width, layer) =>
+    paths
+      .map((path, i) => {
+        if (!path) return ''
+        const { a, b } = s.strings[i]!
+        const label = `Loosen string ${i + 1} from ${clock(a)} to ${clock(b)} o’clock`
+        const access =
+          layer === 0
+            ? `role="button" tabindex="0" aria-label="${label}"`
+            : 'aria-hidden="true"'
+        return `<path data-key="string-${i}" ${access} d="${path.d}" stroke-width="${width}"
+          vector-effect="non-scaling-stroke"/><use href="#cord${i}"/>`
+      })
+      .join(''),
+  )
+  // Both end loops activate the same strand. Keep a single keyboard stop.
+  const loops = s.strings.map(({ a, b, intact }, i) => {
+    if (!intact) return ''
+    return [a, b].map((end) => {
+      const { x, y } = scale(position(end, s.rotation), R)
+      return `<circle data-key="string-${i}" aria-hidden="true" cx="${x}" cy="${y}" r="34"
+        stroke-width="24"/><use href="#cord${i}"/>`
+    }).join('')
+  })
+  return `<g id="slack-targets" fill="none" stroke="transparent" stroke-linecap="round" stroke-linejoin="round">${layers.join('')}${loops.join('')}</g>`
+}
+
 function notches(n: number) {
   return (
     n +
@@ -284,11 +335,7 @@ function controls(s: State) {
     if (!a)
       return prompt(
         word,
-        !gateString(s).intact && gate(s) % 4 === 3
-          ? 'This string has snapped.'
-          : word === 'Slack'
-            ? 'No slack left.'
-            : 'No legal target available.',
+        word === 'Slack' && !s.slack ? 'No slack left.' : 'No legal target available.',
         btn('decline', 'Continue', 'primary'),
         word,
       )
@@ -297,16 +344,15 @@ function controls(s: State) {
       a.type === 'draw'
         ? 'Score ' + value + ' point' + (value === 1 ? '' : 's') + ' across every intact string.'
         : a.type === 'slack'
-          ? 'Loosen the highlighted string.'
+          ? 'Tap any intact string to loosen it.'
           : a.type === 'peg'
             ? 'Tap a gold hole to place a peg, or an indigo hole to bend a string.'
             : 'Tap a peg to remove it.'
     return prompt(
       word,
       text,
-      (a.type === 'draw' || a.type === 'slack'
-        ? btn('accept', word + (a.type === 'draw' ? ' +' + value : ''), 'primary')
-        : '') + btn('decline', 'Decline'),
+      (a.type === 'draw' ? btn('accept', word + ' +' + value, 'primary') : '') +
+        btn('decline', 'Decline'),
       word,
     )
   }
@@ -318,7 +364,7 @@ function controls(s: State) {
         'Choose a hole to place a peg. Indigo holes bend a string right away.',
         'Remove a peg to release the strings around it.',
         'Score all bends. Tight strings pay double.',
-        'Loosen the string at the gate to reduce its tension.',
+        s.slack ? 'Choose any intact string to loosen after the turn.' : 'No slack left.',
       ][(gate(s) - selected + 12) % 4]!,
       btn('confirm', icon('cw') + 'Turn', 'primary') + btn('undo', 'Cancel'),
       word,
@@ -342,6 +388,8 @@ function eventTitle(e: PlaybackEvent) {
       return 'Peg popped'
     case 'draw':
       return 'Draw · +' + e.points
+    case 'slack':
+      return 'String loosened'
     case 'wind':
       return 'Winding strings'
     case 'knot':
@@ -450,15 +498,19 @@ function movePeg(previous: State, e: Event, ms: number) {
   const offset = placing && e.string != null ? motion.offsets[e.string] : undefined
   const base = document.getElementById('shaft-' + hole)!
   const stem = base.querySelector('.shaft')!
+  const contact = base.querySelector('.contact')!
   const cap = document.getElementById('head-' + hole)!
+  // A raised cap on an outer hole can pass in front of the dial.
+  document.getElementById('field')!.append(cap.parentElement!)
   const fray = document.getElementById('fray')
   const move = wheelMotion(held.rotation)
   animate(ms, (f) => {
     if (!base.isConnected) return false
     const { x, y, lift, pressure, opacity, wave } = placing ? placement(f, offset) : removal(f)
     base.setAttribute('transform', `translate(${x} ${y})`)
-    stem.setAttribute('transform', `translate(0 ${-18 * lift})`)
-    cap.setAttribute('transform', `translate(${x} ${y - 18 * lift})`)
+    contact.setAttribute('opacity', String(1 - 0.8 * lift))
+    stem.setAttribute('transform', `translate(0 ${-pegLift * lift})`)
+    cap.setAttribute('transform', `translate(${x} ${y - pegLift * lift})`)
     base.setAttribute('opacity', String(opacity))
     cap.setAttribute('opacity', String(opacity))
     fray?.setAttribute('opacity', String(lift))
@@ -470,7 +522,6 @@ const pauses: Partial<Record<Event['type'], number>> = {
   pop: 180,
   knot: 250,
   draw: 220,
-  slack: 180,
 }
 
 async function playback(events: Event[]) {
@@ -492,6 +543,18 @@ async function playback(events: Event[]) {
     if (placesPeg(e) || lifting) {
       const ms = e.type === 'pop' ? 230 : 300
       movePeg(previous, e, ms)
+      return ms
+    }
+    if (e.type === 'slack') {
+      const ms = 340
+      render(e)
+      const paths = slackMotion(e.state, e.string!)
+      const move = wheelMotion(e.state.rotation)
+      const halo = document.querySelector('.loosened')!
+      animate(ms, (f) => {
+        halo.setAttribute('opacity', String(Math.min(1, (1 - f) * 2.5)))
+        return move(e.state, paths(f))
+      })
       return ms
     }
     const ms = pauses[e.type] ?? 0
@@ -516,8 +579,10 @@ function key(k: string) {
   if (stage) {
     const a = stage.actions
     if (k === 'decline') return act(a[0]!)
-    if (k === 'accept') return act(a[1]!)
-    const choice = a.find((v) => 'hole' in v && k === 'hole-' + v.hole)
+    if (k === 'accept' && a[1]?.type === 'draw') return act(a[1])
+    const choice = a.find((v) =>
+      v.type === 'slack' ? k === 'string-' + v.string : 'hole' in v && k === 'hole-' + v.hole,
+    )
     if (choice) return act(choice)
   } else if (k === 'confirm') return turn(selected)
   else if (k.startsWith('notch-')) {

@@ -11,7 +11,11 @@ const draw = preview.actions.find(a => a.type === 'draw')!
 const { state, events } = simulateAction(before, draw)
 ```
 
-A turn consists of a clockwise notch count (1–11) and a gate action. Peg and Pull also need a zero-based hole. Decline is always available. `legalActions` lists complete turns. `wind` returns the intermediate board, event frames and available gate actions. Pass the chosen complete action to `simulateAction` with the **original** board. Neither operation mutates its input. Only completed positions and the end of a notch have a gate aligned to a ring position. Catch and release frames can have fractional rotations.
+A turn consists of a clockwise notch count (1–11) and a gate action. Peg and Pull take a zero-based hole index. Slack takes a zero-based string index. Decline is always available. `legalActions` lists complete turns. `wind` returns the intermediate board, event frames and available gate actions. Pass the chosen complete action to `simulateAction` with the **original** board. Neither operation mutates its input. Only completed positions and the end of a notch have a gate aligned to a ring position. Catch and release frames can have fractional rotations.
+
+## Slack
+
+Landing on any spool lets the player loosen one string that survived winding. The spool still works if its own string broke. While Slack uses remain, `wind` offers one action per intact string. For example, `{ type: 'slack', notches: 1, string: 2 }` spends one of four uses on the third string. Its rest and snap lengths each increase by 0.2. The same string can receive Slack again on a later turn.
 
 The first active turn is 1. End checks run after the action and any knot, even when several strings snap in one notch. `isTerminal` identifies a finished position. During play, `score` shows Draw points minus effort and snap costs so far.
 
@@ -41,13 +45,13 @@ Run `npm run balance` to evaluate seeds 1–128 and the 24 offered boards. An op
 
 | Target | Points | Planner wins on seeds 1–128 | Planner wins on offered boards |
 | --- | ---: | ---: | ---: |
-| Lesson | 41 | 80.5% | 83.3% |
-| Standard | 62 | 40.6% | 54.2% |
-| Distinction | 91 | 12.5% | 20.8% |
+| Lesson | 41 | 71.9% | 75.0% |
+| Standard | 62 | 34.4% | 45.8% |
+| Distinction | 91 | 10.2% | 20.8% |
 
-Human difficulty remains to be tested. The solver uses a separate beam search with a width of six, considering the three free turns and the first paid turn. Run `node scripts/solve.ts 20` to see a winning replay. Search is bounded and does not establish optimality. The test suite regenerates every offered solution and replays it through the public API. All 24 reach Standard over 24 turns.
+Human difficulty remains to be tested. The verification solver keeps 16 candidate positions per turn to accommodate the extra Slack choices. It considers the two free turns and the first paid turn. Run `node scripts/solve.ts 41` to see a winning replay. Search is bounded and does not establish optimality. The test suite regenerates every offered solution and replays it through the public API. All 24 reach Standard over 24 turns.
 
-`npm test` passes 26 tests, including hand-derived contact, release, simultaneous catches, ordered catches, a full revolution, Pull, and snap fixtures. `npm run check` passes strict TypeScript checking.
+`npm test` covers contact, release, simultaneous catches, ordered catches, a full revolution, Pull, Slack targeting and snaps. `npm run check` runs strict TypeScript checking.
 
 ## Experiments
 
