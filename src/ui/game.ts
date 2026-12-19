@@ -57,7 +57,7 @@ const guide = [
   'Place a peg in a gold hole or use an indigo hole to bend a string at once.',
   'Remove a peg. Strings spring toward a straight line and can catch other pegs along the way.',
   'Each bend earns 1 point. Bends of at least 90° earn 1 extra. Tight strings score double.',
-  'Land on a spool and tap any intact string to loosen it. Each of four uses adds 0.2 to its rest and snap lengths.',
+  'Land on a spool, tap an intact string, then press Confirm Slack to loosen it. Each of four uses adds 0.2 to its rest and snap lengths.',
 ]
 const instructions = `<h3>Wind the strings</h3>
 <p>Bend strings around pegs, then use Draw to score. Drag the ring clockwise or tap a symbol to bring it to the gate at the top.</p>
@@ -71,6 +71,7 @@ const instructions = `<h3>Wind the strings</h3>
 <h3>End of play</h3>
 <p>Play for 24 turns or until three strings snap.</p>`
 let stage: ReturnType<typeof wind> | undefined
+let pendingSlack: Extract<Action, { type: 'slack' }> | undefined
 let selected = 0
 const game = new Session({
   name: 'Chords',
@@ -83,6 +84,7 @@ const game = new Session({
   pending: () => !!(stage || selected),
   clear: () => {
     stage = undefined
+    pendingSlack = undefined
     selected = 0
     gesture = undefined
   },
@@ -288,19 +290,23 @@ function render(event?: PlaybackEvent, peek = 0, moving?: State) {
   }
 }
 
+function slackEnds(s: State, i: number) {
+  const { a, b } = s.strings[i]!
+  const clock = (end: number) => (end + s.rotation) % 12 || 12
+  return `${clock(a)} to ${clock(b)} o’clock`
+}
+
 // Wide touch targets sit behind every narrower stroke. Near a crossing
 // a tap on the yarn wins over a neighbouring string's touch margin.
 function slackTargets(s: State, paths: ReturnType<typeof cordPaths>) {
-  const clock = (i: number) => (i + s.rotation) % 12 || 12
   const layers = [36, 14, 5].map((width, layer) =>
     paths
       .map((path, i) => {
         if (!path) return ''
-        const { a, b } = s.strings[i]!
-        const label = `Loosen string ${i + 1} from ${clock(a)} to ${clock(b)} o’clock`
+        const label = `Select string ${i + 1} from ${slackEnds(s, i)}`
         const access =
           layer === 0
-            ? `role="button" tabindex="0" aria-label="${label}"`
+            ? `role="button" tabindex="0" aria-label="${label}" aria-pressed="${pendingSlack?.string === i}"`
             : 'aria-hidden="true"'
         return `<path data-key="string-${i}" ${access} d="${path.d}" stroke-width="${width}"
           vector-effect="non-scaling-stroke"/><use href="#cord${i}"/>`
@@ -339,15 +345,22 @@ function controls(s: State) {
         btn('decline', 'Continue', 'primary'),
         word,
       )
+    if (a.type === 'slack')
+      return prompt(
+        word,
+        pendingSlack
+          ? `Selected string · ${slackEnds(s, pendingSlack.string)}`
+          : 'Tap an intact string to select it.',
+        btn('accept', 'Confirm Slack', 'primary', !pendingSlack) + btn('decline', 'Decline'),
+        word,
+      )
     const value = drawValue(s)
     const text =
       a.type === 'draw'
         ? 'Score ' + value + ' point' + (value === 1 ? '' : 's') + ' across every intact string.'
-        : a.type === 'slack'
-          ? 'Tap any intact string to loosen it.'
-          : a.type === 'peg'
-            ? 'Tap a gold hole to place a peg, or an indigo hole to bend a string.'
-            : 'Tap a peg to remove it.'
+        : a.type === 'peg'
+          ? 'Tap a gold hole to place a peg, or an indigo hole to bend a string.'
+          : 'Tap a peg to remove it.'
     return prompt(
       word,
       text,
@@ -580,10 +593,16 @@ function key(k: string) {
     const a = stage.actions
     if (k === 'decline') return act(a[0]!)
     if (k === 'accept' && a[1]?.type === 'draw') return act(a[1])
+    if (k === 'accept' && pendingSlack) return act(pendingSlack)
     const choice = a.find((v) =>
       v.type === 'slack' ? k === 'string-' + v.string : 'hole' in v && k === 'hole-' + v.hole,
     )
-    if (choice) return act(choice)
+    if (choice?.type === 'slack') {
+      const focused = document.activeElement?.matches('#slack-targets [role=button]')
+      pendingSlack = choice
+      render()
+      if (focused) document.querySelector<SVGPathElement>('#slack-targets [aria-pressed=true]')?.focus()
+    } else if (choice) return act(choice)
   } else if (k === 'confirm') return turn(selected)
   else if (k.startsWith('notch-')) {
     const n = Number(k.split('-')[1])
