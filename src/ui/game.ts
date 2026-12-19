@@ -1,6 +1,16 @@
 import { Session } from './session.ts'
 import { cordPaths, pegMotion, R } from './cords.ts'
-import { goldPeg, woodPeg, strayPin, pegDefs, placesPeg, placement, removal } from './pegs.ts'
+import {
+  goldPeg,
+  woodPeg,
+  strayPin,
+  pegDefs,
+  pegLift,
+  socket,
+  placesPeg,
+  placement,
+  removal,
+} from './pegs.ts'
 import { snapEffect } from './snap.ts'
 import { cost, playbackFrames, winding } from './winding.ts'
 import {
@@ -142,29 +152,26 @@ function render(event?: PlaybackEvent, peek = 0, moving?: State) {
   const sockets = holes
     .map((p, i) => {
       const enabled = active && stage?.actions.some((a) => 'hole' in a && a.hole === i)
-      const peg = s.pegs[i]
+      const peg = s.pegs[i] ? pegAt(s, i, event) : undefined
       const pin = !peg && enabled && pinTarget(s, i)
-      let piece = ''
       if (peg) {
-        const { shaft, head, ringSize } = pegAt(s, i, event)
         // Keep the removal target behind the yarn so the wrap stays visible.
         const used = s.strings.some((c) => c.intact && c.bends.some((b) => b.hole === i))
         const movingPeg =
           event?.hole === i && (placesPeg(event) || event.type === 'pull' || event.type === 'pop')
         if ((enabled || used || moving) && !movingPeg) {
-          const ring = enabled ? sprite('hole-target', 49) : sprite('ring-selected', ringSize)
+          const ring = enabled ? sprite('hole-target', 49) : sprite('ring-selected', peg.ringSize)
           const highlight = moving ? `data-wrap="${i}" display="${used ? 'inline' : 'none'}"` : ''
           underlays += group(scale(p, R), ring, highlight)
         }
-        underlays += group(scale(p, R), sprite('socket', 23) + `<g id="shaft-${i}">${shaft}</g>`)
-        piece = `<g id="head-${i}">${head}</g>`
       }
+      underlays += group(scale(p, R), socket(i, peg?.shaft))
       return target(
         scale(p, R),
         enabled ? 'hole-' + i : '',
         (peg ? 'Remove peg ' : pin ? 'Press peg into string at ' : 'Place peg ') + (i + 1),
         (enabled && !peg ? sprite(pin ? 'hole-pin-target' : 'hole-target', 49) : '') +
-          piece +
+          (peg ? `<g id="head-${i}">${peg.head}</g>` : '') +
           (stray?.hole === i && !peg ? sprite('marker-stray-hole', 58) : '') +
           (event?.hole === i && event.type === 'pop'
             ? `<g id="fray">${sprite('fray', 54)}</g>`
@@ -224,7 +231,7 @@ function render(event?: PlaybackEvent, peek = 0, moving?: State) {
     `<div class="store"><span>Draw <b>${totals.drawn}</b></span><span>Effort <b>${totals.effort}</b></span><span class="row">Slack <b>${totals.slack}</b><span class="spools">${each(C.SLACK_USES, (i) => picture(i < totals.slack ? 'spool-slack' : 'spool-empty', 18))}</span></span></div>`
   game.display(
     svg(
-      `<defs><filter id="soft" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="1.5"/></filter>${pegDefs}${tieDefs}</defs>` +
+      `<defs>${pegDefs}${tieDefs}</defs>` +
         underlays +
         '<g id="strings">' +
         strings +
@@ -450,15 +457,19 @@ function movePeg(previous: State, e: Event, ms: number) {
   const offset = placing && e.string != null ? motion.offsets[e.string] : undefined
   const base = document.getElementById('shaft-' + hole)!
   const stem = base.querySelector('.shaft')!
+  const contact = base.querySelector('.contact')!
   const cap = document.getElementById('head-' + hole)!
+  // A raised cap on an outer hole can pass in front of the dial.
+  document.getElementById('field')!.append(cap.parentElement!)
   const fray = document.getElementById('fray')
   const move = wheelMotion(held.rotation)
   animate(ms, (f) => {
     if (!base.isConnected) return false
     const { x, y, lift, pressure, opacity, wave } = placing ? placement(f, offset) : removal(f)
     base.setAttribute('transform', `translate(${x} ${y})`)
-    stem.setAttribute('transform', `translate(0 ${-18 * lift})`)
-    cap.setAttribute('transform', `translate(${x} ${y - 18 * lift})`)
+    contact.setAttribute('opacity', String(1 - 0.8 * lift))
+    stem.setAttribute('transform', `translate(0 ${-pegLift * lift})`)
+    cap.setAttribute('transform', `translate(${x} ${y - pegLift * lift})`)
     base.setAttribute('opacity', String(opacity))
     cap.setAttribute('opacity', String(opacity))
     fray?.setAttribute('opacity', String(lift))
