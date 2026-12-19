@@ -229,7 +229,7 @@ export class Session {
     $('#top').innerHTML =
       `<div class="identity">${brand}<h1>${this.game.name}</h1><span class="board-number">Board ${this.state.seed}</span></div>
        <div class="tools">${tool('undo', 'Undo', 'undo', !undo)}${tool('new', 'New game', 'restart')}${tool('help', 'How to play')}${tool('settings', 'Settings')}</div>`
-    $('#board').innerHTML = field
+    $('#pieces').innerHTML = field
     $('#bottom').innerHTML =
       `<section class="ledger">${details}</section>` +
       `<section class="panel"><div class="caption">${caption}</div>` +

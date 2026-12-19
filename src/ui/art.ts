@@ -88,6 +88,7 @@ export const each = (n: number, fn: (i: number) => string) =>
 export const svg = (body: string) =>
   `<svg id="field" viewBox="-320 -320 640 640" aria-label="Game board">${body}</svg>`
 export function target(p: Point, key: string, label: string, body: string, r = 24) {
+  if (!key) return group(p, body)
   // Recompute on resize so the transparent target stays at least 44 CSS pixels across.
   const hit = Math.max(
     r,
@@ -95,8 +96,8 @@ export function target(p: Point, key: string, label: string, body: string, r = 2
   )
   return group(
     p,
-    body + (key ? `<circle r="${hit}" fill="transparent" class="hit"/>` : ''),
-    key ? `data-key="${key}" aria-label="${label}" role="button" tabindex="0" class="target"` : '',
+    body + `<circle r="${hit}" fill="transparent" class="hit"/>`,
+    `data-key="${key}" aria-label="${label}" role="button" tabindex="0" class="target"`,
   )
 }
 export const btn = (key: string, title: string, cls = '') =>

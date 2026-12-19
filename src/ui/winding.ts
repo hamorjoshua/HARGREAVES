@@ -24,3 +24,48 @@ export function winding(start: State, onSnap?: (previous: State, event: Event) =
     return { ...state, rotation, effort: start.effort + cost(Math.round(offset)) }
   }
 }
+
+// Wind continuously between snaps. The engine still decides every bend,
+// including contacts between two paints and ties at the same angle.
+export function playbackFrames(start: State, events: Event[]) {
+  const frames = []
+  for (let i = 0; i < events.length; i++) {
+    const previous = events[i - 1]?.state ?? start
+    const event = events[i]!
+    const first = i
+    if (event.type === 'snap') {
+      // A simultaneous break has a single pre-snap layout and recoil time.
+      while (events[i + 1]?.type === 'snap') i++
+      frames.push({ previous, event: events[i]!, breaks: events.slice(first, i + 1) })
+      continue
+    }
+    if (event.state.rotation > previous.rotation) {
+      while (i + 1 < events.length) {
+        const type = events[i + 1]!.type
+        if (type !== 'wind' && type !== 'catch' && type !== 'release') break
+        i++
+      }
+      const run = events.slice(first, i + 1).reverse()
+      const end = run[0]!
+      const distance = end.state.rotation - previous.rotation
+      const sample = (f: number) => {
+        const rotation = previous.rotation + distance * f
+        const state = run.find((e) => e.state.rotation <= rotation + C.EPS)?.state ?? previous
+        return { ...state, rotation }
+      }
+      frames.push({ previous, event: end, sample })
+      continue
+    }
+    // The engine lists releases and secondary catches one by one, but
+    // all strands on a removed peg spring back together.
+    const removing = event.type === 'pull' || event.type === 'pop'
+    while (removing && events[i + 1]?.state.rotation === event.state.rotation) {
+      const next = events[i + 1]!
+      if (next.type !== 'release' && next.type !== 'catch') break
+      i++
+    }
+    const lifting = removing && previous.pegs[event.hole!]
+    frames.push({ previous, event: { ...event, state: events[i]!.state }, lifting })
+  }
+  return frames
+}

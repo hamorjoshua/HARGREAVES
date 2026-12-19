@@ -185,12 +185,36 @@ main {
   user-select: none;
   -webkit-user-select: none;
 }
+/* The wheel's outline is circular even while the artwork turns. Paint its
+   shadow once, independently of the moving SVG and its yarn. */
+#board::before {
+  content: '';
+  position: absolute;
+  inset: 5.625%;
+  border-radius: 50%;
+  box-shadow: 0 2px 4px #47270d26, 0 15px 26px #34210832;
+  pointer-events: none;
+}
+.bed {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.bed img {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+}
+.bed .wheel {
+  will-change: transform;
+}
 #field {
+  position: relative;
   display: block;
   width: 100%;
   overflow: visible;
   -webkit-touch-callout: none;
-  filter: drop-shadow(0 2px 2px #47270d26) drop-shadow(0 15px 13px #34210832);
 }
 #field * {
   pointer-events: none;
@@ -648,8 +672,8 @@ dialog::backdrop {
     grid-row: 3;
     width: min(100%, max(260px, calc(var(--safe-height) - var(--room))));
   }
-  #field {
-    filter: drop-shadow(0 2px 1px #37241022) drop-shadow(0 8px 9px #3923092b);
+  #board::before {
+    box-shadow: 0 2px 2px #37241022, 0 8px 18px #3923092b;
   }
   .panel {
     grid-row: 4;
@@ -1139,9 +1163,8 @@ dialog::backdrop {
   stroke-width: var(--width);
 }
 #strings .shadow {
-  stroke-width: calc(var(--width) + 3px);
-  opacity: 0.65;
-  mix-blend-mode: multiply;
+  stroke-width: calc(var(--width) + 2px);
+  opacity: 0.37;
 }
 #strings .ply {
   stroke-width: calc(var(--width) * 0.65);
