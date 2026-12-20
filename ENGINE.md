@@ -15,7 +15,9 @@ A turn consists of a clockwise notch count (1–11) and a gate action. Peg and P
 
 ## Slack
 
-Landing on any spool lets the player loosen one string that survived winding. The spool still works if its own string broke. While Slack uses remain, `wind` offers one action per intact string. For example, `{ type: 'slack', notches: 1, string: 2 }` spends one of four uses on the third string. Its rest and snap lengths each increase by 0.2. The same string can receive Slack again on a later turn.
+Landing on any spool lets the player loosen one string that survived winding. The spool still works if its own string broke. While Slack uses remain, `wind` offers one action per intact string. For example, `{ type: 'slack', notches: 1, string: 2 }` spends one of two uses on the third string. Slack pays out yarn until the string rests at its current length: its rest and snap lengths both increase by its stretch, so its tension returns to zero and it regains its full snap margin. A string at or above `TIGHT_AT` therefore loses its doubled pay. The same string can receive Slack again on a later turn.
+
+In the first version each use added 0.2 to both lengths. Among strings due to snap within six notches, that bought no extra notch 46% of the time and one notch 35% of the time, because a catch often stretches a string by more than 0.2 at once. Snaps cost 8 points, so a planner with a wider search snapped about 1.5 strings a game on purpose, and removing Slack did not lower its scores. With the full loosening and a snap cost of 16, two uses performed as well as four for that planner.
 
 The first active turn is 1. End checks run after the action and any knot, even when several strings snap in one notch. `isTerminal` identifies a finished position. The Earned counter shows points from bends (`state.drawn`). The Score counter shows `score(state)`, which subtracts effort and snap costs from those points.
 
@@ -45,9 +47,11 @@ Run `npm run balance` to evaluate seeds 1–128 and the 24 offered boards. An op
 
 | Target | Points | Planner wins on seeds 1–128 | Planner wins on offered boards |
 | --- | ---: | ---: | ---: |
-| Lesson | 41 | 71.9% | 75.0% |
-| Standard | 62 | 34.4% | 45.8% |
-| Distinction | 91 | 10.2% | 20.8% |
+| Lesson | 47 | 71.9% | 83.3% |
+| Standard | 65 | 34.4% | 41.7% |
+| Distinction | 85 | 10.9% | 20.8% |
+
+The targets keep the planner's win rates from before the Slack change. Under the new rules the planner snaps 0.46 strings a game, down from 0.71, and uses 1.6 of its 2 Slacks. Wider beams are not a better reference: the planner's median rises from 57 at width 3 to 128 at width 12 and 151 at width 16 without levelling off, so a wider beam measures search effort rather than a strong player. Board 22 was replaced by 46 because the verification solver no longer finds a full-length Standard win on it.
 
 Human difficulty remains to be tested. The verification solver keeps 16 candidate positions per turn to accommodate the extra Slack choices. It considers the two free turns and the first paid turn. Run `node scripts/solve.ts 41` to see a winning replay. Search is bounded and does not establish optimality. The test suite regenerates every offered solution and replays it through the public API. All 24 reach Standard over 24 turns.
 

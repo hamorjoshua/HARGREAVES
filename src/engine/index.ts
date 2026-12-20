@@ -252,9 +252,12 @@ function finish(s: State, action: Action, events?: Event[]) {
       break
     }
     case 'slack': {
+      // Pay out yarn until the string rests at its current length. Its snap
+      // length moves by the same amount, so it regains its full margin.
       const c = s.strings[action.string]!
-      c.rest += C.SLACK_UNIT
-      c.snap += C.SLACK_UNIT
+      const give = Math.max(0, length(s, c) - c.rest)
+      c.rest += give
+      c.snap += give
       s.slack--
       emit(events, s, 'slack', { string: action.string })
       break

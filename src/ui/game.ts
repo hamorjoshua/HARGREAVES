@@ -57,7 +57,7 @@ const guide = [
   'Place a peg in a gold hole or use an indigo hole to bend a string at once.',
   'Remove a peg. Strings spring toward a straight line and can catch other pegs along the way.',
   'Each bend earns 1 point. Bends of at least 90° earn 1 extra. Tight strings score double.',
-  'Land on a spool, tap an intact string, then press Confirm Slack to loosen it. Each of four uses adds 0.2 to its rest and snap lengths.',
+  'Land on a spool, tap an intact string, then press Confirm Slack to loosen it. You have two uses. Each returns a string to zero tension, which also ends its ×2 tag.',
 ]
 const instructions = `<h3>Wind the strings</h3>
 <p>Drag the ring clockwise or tap a symbol to bring it to the gate at the top. Bend strings around pegs, then land on a star to score.</p>
@@ -67,7 +67,7 @@ const instructions = `<h3>Wind the strings</h3>
 <p>Every eighth turn, a stray peg arrives if there’s room. The countdown tells you when. A dashed red circle shows where it would land.</p>
 <h3>Watch the tension</h3>
 <p>The Score action counts bends on every intact string. At half tension, a string gains a ×2 tag and its bends pay double.</p>
-<p>Thick, pale yarn is close to snapping. A snap pops the peg at the sharpest bend and costs 8 points. Broken strings cannot score or take Slack.</p>
+<p>Thick, pale yarn is close to snapping. A snap pops the peg at the sharpest bend and costs ${C.SNAP_COST} points. Broken strings cannot score or take Slack.</p>
 <h3>End of play</h3>
 <p>Play for 24 turns or until three strings snap.</p>`
 let stage: ReturnType<typeof wind> | undefined
