@@ -12,6 +12,8 @@ import {
   successors,
   wind,
   strayPeg,
+  length,
+  tension,
 } from '../src/engine/index.ts'
 
 test('deals use valid matchings, three distinct pegs and a reproducible knot order', () => {
@@ -79,8 +81,12 @@ test('every spool can loosen any intact string, even with its own string broken'
       const { state, events } = simulateAction(before, action)
       const expected = structuredClone(before.strings)
       if (action.type === 'slack') {
-        expected[action.string]!.rest += C.SLACK_UNIT
-        expected[action.string]!.snap += C.SLACK_UNIT
+        const wound = wind(before, notches).state
+        const c = wound.strings[action.string]!
+        const give = Math.max(0, length(wound, c) - c.rest)
+        expected[action.string]!.rest += give
+        expected[action.string]!.snap += give
+        assert.equal(tension(state, state.strings[action.string]!), 0)
         assert.equal(events.at(-1)!.string, action.string)
         assert.equal(state.slack, before.slack - 1)
       } else assert.equal(state.slack, before.slack)
@@ -100,14 +106,37 @@ test('a spool cannot rescue a string that snapped during the turn', () => {
   assert.throws(() => simulateAction(s, { type: 'slack', notches: 9, string: broken }), RangeError)
 })
 
+test('Slack returns a string near its snap length to zero tension and its full margin', () => {
+  // Find a turn that leaves some string close to snapping, then loosen it.
+  for (let seed = 1; seed <= 64; seed++) {
+    for (const action of legalActions(initial(seed))) {
+      if (action.type !== 'slack') continue
+      const before = initial(seed)
+      const wound = wind(before, action.notches).state
+      const c = wound.strings[action.string]!
+      if (tension(wound, c) < 0.5) continue
+      const { state } = simulateAction(before, action)
+      const after = state.strings[action.string]!
+      assert.ok(Math.abs(length(state, after) - after.rest) < 1e-9)
+      assert.ok(Math.abs(after.snap - after.rest - (c.snap - c.rest)) < 1e-9)
+      assert.equal(tension(state, after), 0)
+      return
+    }
+  }
+  assert.fail('No tight string reached a spool')
+})
+
 test('gate, effort, slack and knot order', () => {
   const s = initial(8)
   s.pegs.fill(false)
   const { state: a } = simulateAction(s, { type: 'slack', notches: 1, string: 0 })
   assert.equal(gate(a), 11)
   assert.equal(a.slack, C.SLACK_USES - 1)
-  assert.equal(a.strings[0]!.snap, s.strings[0]!.snap + C.SLACK_UNIT)
-  assert.equal(a.strings[0]!.rest, s.strings[0]!.rest + C.SLACK_UNIT)
+  const give = length(a, a.strings[0]!) - s.strings[0]!.rest
+  assert.ok(give >= 0)
+  assert.equal(a.strings[0]!.rest, s.strings[0]!.rest + give)
+  assert.equal(a.strings[0]!.snap, s.strings[0]!.snap + give)
+  assert.equal(tension(a, a.strings[0]!), 0)
   let b = simulateAction(a, { type: 'decline', notches: 4 }).state
   assert.equal(b.effort, (4 - C.FREE_NOTCHES) * C.EFFORT_COST)
   while (b.turn % C.KNOT_EVERY !== 0) b = simulateAction(b, { type: 'decline', notches: 1 }).state

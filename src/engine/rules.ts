@@ -17,9 +17,8 @@ export const C = {
   SNAP_LIMIT: 3,
   DRAW_BASE: 1,
   DEEP_BONUS: 1,
-  SLACK_USES: 4,
-  SLACK_UNIT: 0.2,
-  SNAP_COST: 8,
+  SLACK_USES: 2, // each use returns one string to zero tension
+  SNAP_COST: 16,
   TIGHT_AT: 0.5, // tension at which a string's bends pay TIGHT_MULTIPLIER times
   TIGHT_MULTIPLIER: 2,
   EPS: 1e-9, // distance for contact and roundoff at geometric boundaries
